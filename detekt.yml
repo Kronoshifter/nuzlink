@@ -34,6 +34,18 @@ style:
     active: false
   UnusedParameter:
     active: true
+  # Domain purity gate (design D3): domain/ must stay pure Kotlin/JVM.
+  # detekt 2.0.0-alpha.6 exposes no PlatformImportRestriction rule; ForbiddenImport
+  # (dev.detekt.rules.style) is the exact available rule id. Glob patterns full-match
+  # imported FQNs, so 'android.*' covers every depth under the android/androidx roots.
+  ForbiddenImport:
+    active: true
+    includes: ['**/domain/**']
+    forbiddenImports:
+      - value: 'android.*'
+        reason: 'Domain layer must stay pure Kotlin/JVM - no android.* imports (design D3).'
+      - value: 'androidx.*'
+        reason: 'Domain layer must stay pure Kotlin/JVM - no androidx.* imports (design D3).'
   ForbiddenComment:
     active: true
     comments:
