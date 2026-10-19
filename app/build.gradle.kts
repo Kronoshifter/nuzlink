@@ -16,9 +16,7 @@ plugins {
 
 android {
   namespace = "com.kronos.nuzlink"
-  compileSdk {
-    version = release(37)
-  }
+  compileSdk { version = release(37) }
 
   defaultConfig {
     applicationId = "com.kronos.nuzlink"
@@ -42,9 +40,7 @@ android {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
-  buildFeatures {
-    compose = true
-  }
+  buildFeatures { compose = true }
 
   testOptions { unitTests.all { it.useJUnitPlatform() } }
 }
@@ -73,9 +69,7 @@ ktfmt {
   trailingCommaManagementStrategy = TrailingCommaManagementStrategy.COMPLETE
 }
 
-tasks.withType<Test>().configureEach {
-  useJUnitPlatform()
-}
+tasks.withType<Test>().configureEach { useJUnitPlatform() }
 
 tasks.withType<Detekt>().configureEach {
   exclude("**/generated/**")
