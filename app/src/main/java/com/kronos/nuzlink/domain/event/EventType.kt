@@ -15,28 +15,28 @@ import kotlinx.serialization.encoding.Encoder
  * `"capture.created"`), never a polymorphic wrapper (design D8 payload discipline).
  */
 @Serializable(EventTypeSerializer::class)
-sealed class EventType {
+sealed interface EventType {
 
-  abstract val key: String
+  val key: String
 
-  data object CaptureCreated : EventType() {
+  data object CaptureCreated : EventType {
     override val key: String = "capture.created"
   }
 
-  data object StatusChanged : EventType() {
+  data object StatusChanged : EventType {
     override val key: String = "status.changed"
   }
 
-  data object CorrectionMetadata : EventType() {
+  data object CorrectionMetadata : EventType {
     override val key: String = "correction.metadata"
   }
 
-  data object CorrectionStatus : EventType() {
+  data object CorrectionStatus : EventType {
     override val key: String = "correction.status"
   }
 
   /** Fallback for keys in data we did not write (M5 import): the key is preserved, equality by key; never a lookup failure. */
-  data class Unregistered(override val key: String) : EventType()
+  data class Unregistered(override val key: String) : EventType
 
   companion object {
     /** The seed vocabulary: the only keys a write path may append in M0 (design D8). */

@@ -8,7 +8,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 
-private const val VERSION_KEY = "version"
+private const val VERSION_KEY = "v"
 
 private const val CURRENT_VERSION = 1
 

@@ -55,6 +55,7 @@ class DomainEventSpec :
       val payloadJson = Json.encodeToString(JsonObject.serializer(), payload)
       val readBack = Json.parseToJsonElement(payloadJson) as JsonObject
 
+      payloadJson shouldBe """{"v":1,"captureId":42,"playerId":7}"""
       readBack.version shouldBe 1
       (readBack["captureId"] as? JsonPrimitive)?.long shouldBe 42L
       (readBack["playerId"] as? JsonPrimitive)?.long shouldBe 7L
