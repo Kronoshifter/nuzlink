@@ -2,6 +2,7 @@ package com.kronos.nuzlink
 
 import android.app.Application
 import com.kronos.nuzlink.di.databaseModule
+import com.kronos.nuzlink.di.dispatcherModule
 import com.kronos.nuzlink.di.navigationModule
 import com.kronos.nuzlink.di.referenceModule
 import com.kronos.nuzlink.di.speciesModule
@@ -13,7 +14,7 @@ class NuzlinkApp : Application() {
     super.onCreate()
     startKoin {
       androidContext(this@NuzlinkApp)
-      modules(databaseModule, speciesModule, referenceModule, navigationModule)
+      modules(dispatcherModule, databaseModule, speciesModule, referenceModule, navigationModule)
     }
   }
 }
