@@ -112,6 +112,7 @@ dependencies {
   androidTestImplementation(platform(libs.compose.bom))
   androidTestImplementation(libs.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)
+  androidTestImplementation(libs.sqlite.bundled)
   androidTestImplementation(libs.androidx.room3.testing)
   androidTestImplementation(libs.androidx.junit)
   debugImplementation(libs.compose.ui.test.manifest)
