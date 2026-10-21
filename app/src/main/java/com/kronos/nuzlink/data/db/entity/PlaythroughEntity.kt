@@ -1,4 +1,4 @@
-package com.kronos.nuzlink.data.db
+package com.kronos.nuzlink.data.db.entity
 
 import androidx.room3.ColumnInfo
 import androidx.room3.Entity

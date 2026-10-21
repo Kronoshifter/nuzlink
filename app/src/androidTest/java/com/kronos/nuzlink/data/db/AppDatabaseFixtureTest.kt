@@ -1,40 +1,25 @@
 package com.kronos.nuzlink.data.db
 
-import android.content.Context
-import androidx.room3.Room
 import androidx.room3.useReaderConnection
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Instrumented fixture for the real [AppDatabase] (design D7 acceptance path, device side). Builds the m0.6 gate artifact in-memory with
- * the bundled SQLite driver — no file I/O, per-test instance, closed in [closeDatabase]. The 8-invariant journal suite and the DAOs land in
- * later beads, so this fixture only sanity-checks the build itself.
+ * Instrumented fixture for the real [AppDatabase] (design D7 acceptance path, device side). The per-test in-memory build with the bundled
+ * SQLite driver lives in [AppDatabaseRule] (m0.8) — this fixture only sanity-checks the build itself; the 8-invariant journal suite lands
+ * in a later bead.
  */
 @RunWith(AndroidJUnit4::class)
 class AppDatabaseFixtureTest {
-  private lateinit var database: AppDatabase
+  @get:Rule val databaseRule = AppDatabaseRule()
 
-  @Before
-  fun createDatabase() {
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    database =
-      Room.inMemoryDatabaseBuilder<AppDatabase>(context).setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.IO).build()
-  }
-
-  @After
-  fun closeDatabase() {
-    database.close()
-  }
+  private val database: AppDatabase
+    get() = databaseRule.database
 
   @Test
   fun fixtureBuildsRealAppDatabaseInMemory() {
