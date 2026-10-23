@@ -108,7 +108,7 @@ class DaoRoundTripTest {
       val slotId =
         db
           .routeSlotDao()
-          .upsert(
+          .upsertSlot(
             RouteSlotEntity(id = 0, playthroughId = playthroughId, route = "Route 1", order = 0, playerSortOrder = 0, captureId = captureId)
           )
       val linkId =
@@ -218,10 +218,22 @@ class DaoRoundTripTest {
     val routeSlotDao = databaseRule.database.routeSlotDao()
     runBlocking {
       val original = routeSlotDao.listByPlaythrough(playthroughId).single()
-      routeSlotDao.upsert(original.copy(order = 3, captureId = null))
+      routeSlotDao.upsertSlot(
+        RouteSlotEntity(
+          id = 0,
+          playthroughId = original.playthroughId,
+          route = original.route,
+          order = 3,
+          playerSortOrder = original.playerSortOrder,
+          captureId = null,
+        )
+      )
       val remaining = routeSlotDao.listByPlaythrough(playthroughId)
       assertEquals(1, remaining.size)
-      assertEquals(original.id, remaining.single().id)
+      // REPLACE resolves the conflict by remove + reinsert — the surrogate id is deliberately not stable; the natural key is the slot's
+      // identity.
+      assertEquals(original.route, remaining.single().route)
+      assertEquals(original.playerSortOrder, remaining.single().playerSortOrder)
       assertEquals(3, remaining.single().order)
       assertNull(remaining.single().captureId)
       assertNull(routeSlotDao.getByCaptureId(captureId))
