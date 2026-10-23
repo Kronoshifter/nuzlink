@@ -16,7 +16,7 @@ The app is still the Android Studio template — no database, no dependency grap
 - **Species reference** (offline-capable): cache-first lookup (file-backed curated cache → live `PokeApi` via pokekotlin → degraded name-only, never a crash); pokekotlin types confined to one adapter behind a domain `SpeciesRepository` interface.
 - **Bundled reference data**: Kanto dex list + ordered location list as versioned asset files (single `National Dex` id identity space), lazily loaded, held as per-region Koin `single`s, loaders rejecting unknown major versions.
 - **Test foundation**: dead JUnit4 `ExampleUnitTest` removed; Kotest-only idiom in `src/test`; a Kotest journal-invariant suite proving the append-only/correction/sequence/solo-run invariants; v1 schema verified by an on-device `room3-testing` test (androidTest).
-- **Detekt convention gates**: `PlatformImportRestriction` enabled for `domain/` purity; DSL-module decision recorded (no annotation modules → no `AnnotationProcessorNotConfigured` churn).
+- **Detekt convention gates**: `ForbiddenImport` enabled for `domain/` purity (landed m0.3 — `PlatformImportRestriction` does not exist in detekt 2.0.0-alpha.6); DSL-module decision recorded (no annotation modules → no `AnnotationProcessorNotConfigured` churn).
 
 ## Capabilities
 

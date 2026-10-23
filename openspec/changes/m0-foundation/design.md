@@ -13,7 +13,7 @@ Pinned stack (do not revisit): Room **3** = `androidx.room3:room3-*:3.0.3`, KSP-
 **Goals:**
 - Freeze and implement the Room v1 schema exactly as reviewed (the milestone gate).
 - Establish the dependency graph, package convention, and navigation skeleton that M1–M5 inherit.
-- Make the journal invariants *behaviorally testable in M0* (Kotest suite), not just schema-shaped.
+- Make the journal invariants *behaviorally testable in M0* (on-device JUnit4 suite, D7), not just schema-shaped.
 - Ship Kanto reference data + a working offline-first species reference path.
 
 **Non-Goals:**
@@ -27,7 +27,7 @@ Pinned stack (do not revisit): Room **3** = `androidx.room3:room3-*:3.0.3`, KSP-
 
 ### D1 — Room v1 schema (FROZEN — the gate)
 
-Seven tables, `AUTOINCREMENT` rowid PKs everywhere (spec Q1-A: single device, no id-merge need; M5 import re-ids). No composite PKs, no `WITHOUT ROWID`. All FKs `ON DELETE CASCADE` **except** `Event.correctsEventId` and `PartnerLink.createdEventId` (`NO ACTION` — events are never deleted; the write path forbids it, enforced in code + Kotest).
+Seven tables, `AUTOINCREMENT` rowid PKs everywhere (spec Q1-A: single device, no id-merge need; M5 import re-ids). No composite PKs, no `WITHOUT ROWID`. All FKs `ON DELETE CASCADE` **except** `Event.correctsEventId` and `PartnerLink.createdEventId` (`NO ACTION` — events are never deleted; the write path forbids it, enforced in code + the on-device invariant suite (D7)).
 
 ```
 Playthrough(id, name, region, generation, startedAt, finishedAt?, nextEventSeq=1)
@@ -89,13 +89,20 @@ Allocator column `Playthrough.nextEventSeq`, advanced in the same write transact
 #### D1.3 DAO surface (v1 projection — the schema is the contract, this is its projection)
 All DAO functions `suspend`. A single `AppDatabase` (`@Database(entities = [all 7], version = 1)`, `exportSchema` default-true; export lands in `app/schemas/` and is committed).
 
-- `PlaythroughDao`: `insert`, `getById`, `listActive` (finishedAt IS NULL), `updateFinishedAt`, `updateNextEventSeq(playthroughId, next)` — the allocator update exists only to be called from inside the D8 transaction; it is `internal` and never called directly by features.
+- `PlaythroughDao`: `insert`, `getById`, `listActive` (finishedAt IS NULL), `updateFinishedAt`, `updateNextEventSeq(playthroughId, next)` — the allocator update exists only to be called from inside the D8 transaction; never called directly by features (review-enforced convention — DAOs carry no `internal` visibility, landed m0.8).
 - `PlayerDao`: `insert`, `delete`, `listByPlaythrough` (ordered by displayOrder), `countByPlaythrough`.
-- `CaptureDao`: `insert`, `patchStatus(id, status, deathReason?, deathReasonDetail?)`, `getByPlaythreadAndStatus`, `getByPlayerAndSpecies` (dupe counts), `listByPlayer`, `listByLocation`, `getById`.
-- `RuleDao`: `insert`, `listByPlaythrough` (ordered by displayOrder), `getByPlaythreadAndTemplate`.
-- `EventDao`: `insert(seq, ...)`, `listByPlaythrough` (ordered by seq), `getById`, `updatePayloadInPlace(id, payloadJson)` (metadata corrections only), `renumberSeq(playthroughId, orderedIds)` (M3), `updateNextSeq...` no — allocator updates stay in the transaction method below.
-- `RouteSlotDao`: `upsert` (on `playthroughId, route, playerSortOrder`), `listByPlaythrough` (ordered by order), `listByRoute`, `getByCaptureId`.
+- `CaptureDao`: `insert`, `patchStatus(id, status, deathReason?, deathReasonDetail?)`, `getByPlaythroughAndStatus`, `getByPlayerAndSpecies` (dupe counts), `listByPlayer`, `listByLocation`, `getById`.
+- `RuleDao`: `insert`, `listByPlaythrough` (ordered by displayOrder), `getByPlaythroughAndTemplate`.
+- `EventDao`: `insert(seq, ...)`, `listByPlaythrough` (ordered by seq), `getById`, `updatePayloadInPlace(id, payloadJson)` (metadata corrections only), `renumberSeq(playthroughId, orderedIds)` — implemented two-phase in M0 (park rows at N+1..2N, then assign 1..N — a single-pass rewrite collides with UNIQUE(playthroughId, seq) on any non-identity ordering; allocator advance is the caller's step in the same outer write transaction); allocator updates stay in `PlaythroughDao.updateNextEventSeq`.
+- `RouteSlotDao`: `upsertSlot` — `@Insert(onConflict = OnConflictStrategy.REPLACE)` on the natural key `playthroughId, route, playerSortOrder`: natural-key identity, last-write-wins, surrogate `id` deliberately unstable (callers pass `id = 0`; no incoming FKs in the frozen schema), landed m0.10, `listByPlaythrough` (ordered by order), `listByRoute`, `getByCaptureId`.
 - `PartnerLinkDao`: `upsert` (on `playthroughId, route`), `listByPlaythrough` (ordered by order), `getByRoute`, `setCreatedEventId`.
+
+**Implementation notes (landed state, m0.8–m0.10):**
+- All DAOs are plain `interface`s with no `internal` members (single-module app — the `internal` approach above was dropped at m0.8). The choke-point rules ("no raw `EventDao.insert` outside the `JournalWriter` impl", "allocator update only inside the `JournalWriter` write transaction") are review-enforced conventions, not visibility.
+- Package layout: entities in `data/db/entity/`, DAOs in `data/db/dao/`, `AppDatabase` + `Converters` at the `data/db/` root.
+- `Flow<T>` query variants are added on demand beside their suspend twins (first batch lands with the M1 ViewModels), never bulk-added up front.
+- `PartnerLinkDao.upsert` keeps `@Upsert` — deliberate M4 flag: Room 3's `@Upsert` generated code is a plain `INSERT` plus a primary-key-keyed `UPDATE` fallback, so a natural-key conflict with `id = 0` silently no-ops (the same trap m0.10 fixed on `RouteSlotDao` with `@Insert(onConflict = REPLACE)`).
+- `JournalWriterImpl` lives at `data/db/` (not `dao/`); bound as the `JournalWriter` in `di/Database.kt` (Koin `singleOf(::JournalWriterImpl)`, m0.9) alongside the 7 DAO `factory` bindings.
 
 The journal choke point (D8) composes `EventDao` + `CaptureDao` + allocator updates inside `AppDatabase.withWriteTransaction { ... }` — one write lane, one transaction, no partial states.
 
@@ -106,12 +113,12 @@ The journal choke point (D8) composes `EventDao` + `CaptureDao` + allocator upda
 - `MixingDslAndAnnotations` / `MissingModuleAnnotation` gate is satisfied by picking one style.
 
 Module inventory (flat, small, acyclic `includes` — none needed; one bootstrap list):
-- `di/db.kt` → `dbModule`: `AppDatabase` **eager** `single(createdAtStart)` (the DB is the one justified eager singleton — within the ≤10 `ExcessiveCreatedAtStart` budget), DAO `factory`/`single`s, `JournalWriter` (D8) impl, repository `factory`/`single`s.
-- `di/species.kt` → `speciesModule`: `PokeApi` `single` (kotlinx-serialization, ktor defaults), `SpeciesCacheStore` `single`, `SpeciesRepository` `factory`.
-- `di/reference.kt` → `referenceModule`: per-region reference `single`s (lazy — loaded on first use, D5).
-- `di/navigation.kt` → `navModule`: route-key providers / navigation composition factories (kept trivial in M0; M1 grows it).
+- `di/Database.kt` → `databaseModule`: `AppDatabase` **eager** `single(createdAtStart)` (the DB is the one justified eager singleton — within the ≤10 `ExcessiveCreatedAtStart` budget), DAO `factory`/`single`s, `JournalWriter` (D8) impl, repository `factory`/`single`s.
+- `di/Species.kt` → `speciesModule`: `PokeApi` `single` (kotlinx-serialization, ktor defaults), `SpeciesCacheStore` `single`, `SpeciesRepository` `factory`.
+- `di/Reference.kt` → `referenceModule`: per-region reference `single`s (lazy — loaded on first use, D5).
+- `di/Navigation.kt` → `navigationModule`: route-key providers / navigation composition factories (kept trivial in M0; M1 grows it).
 
-Bootstrap: `NuzlinkApp : Application` (new file, registered in `AndroidManifest` via `android:name`) owns `startKoin { androidContext(this); modules(dbModule, speciesModule, referenceModule, navModule) }`. `AndroidContextNotFromKoin` is satisfied by design (context enters the graph only through `startKoin`).
+Bootstrap: `NuzlinkApp : Application` (new file, registered in `AndroidManifest` via `android:name`) owns `startKoin { androidContext(this); modules(databaseModule, speciesModule, referenceModule, navigationModule) }`. `AndroidContextNotFromKoin` is satisfied by design (context enters the graph only through `startKoin`).
 
 Binding conventions (recorded so M1+ contributors don't trip the 58 gates):
 - `by inject()` only inside allowed supertypes (Activity/ViewModel); everything else **constructor injection** (`NoInjectDelegate`).
@@ -125,7 +132,7 @@ Binding conventions (recorded so M1+ contributors don't trip the 58 gates):
 com.kronos.nuzlink
 +-- NuzlinkApp.kt            // Application; startKoin
 +-- MainActivity.kt          // → ui/shell (template screen removed)
-+-- di/                      // db.kt, species.kt, reference.kt, navigation.kt
++-- di/                      // Database.kt, Species.kt, Reference.kt, Navigation.kt
 +-- domain/
 |  +-- model/                // Playthrough, Player, Capture, Rule, Event, RouteSlot, PartnerLink;
 |  |                         //   enums CaptureStatus, DeathReason, RuleEnforcement
@@ -141,7 +148,7 @@ com.kronos.nuzlink
 
 Dependency direction `ui → domain ← data`; domain has **zero** `android.*`/`androidx.*` imports.
 
-**Decision: enable the detekt domain-purity gate.** Spec §3.3 left this to design.md: enable `PlatformImportRestriction` (inactive by default) in `detekt.yml`, scoped so it reports on `app/src/main/java/**/domain/**` importing `android.`/`androidx.`. Rationale: single-module app — a stray platform import in `domain/` is otherwise invisible until it bites; the gate is the cheap insurance and makes the convention checkable rather than cultural. **Build-time check:** the rule is named/available per Oracle's verification; if `detekt 2.0.0-alpha.6` doesn't expose that exact rule id, the Smith files a bead with the actual rule name/config rather than silently reverting to convention. A deliberately bad import in a throwaway test file (not committed) proves the gate fires before it's relied on.
+**Decision: enable the detekt domain-purity gate (landed m0.3 as `ForbiddenImport`).** Spec §3.3 left this to design.md: enable an import-restriction rule in `detekt.yml`, scoped so it reports on `app/src/main/java/**/domain/**` importing `android.`/`androidx.`. Rationale: single-module app — a stray platform import in `domain/` is otherwise invisible until it bites; the gate is the cheap insurance and makes the convention checkable rather than cultural. Landed form: `ForbiddenImport` — `PlatformImportRestriction` does not exist in detekt 2.0.0-alpha.6, so the design-time build-time check resolved to the available rule id; the deliberately-bad-import probe fired before the gate was relied on. Known limitation (accepted m0.3): `kotlinx.coroutines` (and other JVM libraries) transitively import `android.*`, so the domain package still cannot take coroutines — the gate enforces platform-SDK purity, not total platform independence.
 
 ### D4 — Species reference: file-backed curated cache (decision at spec §2.6 fork)
 
@@ -191,9 +198,9 @@ Loader contract (`data/reference/`):
 ### D7 — Test foundation (RC-7 fix)
 
 - **Delete** `src/test/.../ExampleUnitTest.kt` (dead JUnit4 — silently skipped, the trap). `src/androidTest/.../ExampleInstrumentedTest.kt` is replaced in M0 (task 7.2) by the shell smoke test + schema assertion, since the shell lands in the same milestone.
-- **Kotest-only idiom** in `src/test` (JUnit platform already configured).
-- **JVM database for unit tests:** the catalog has no JVM SQLite driver. Add **test-only** `androidx.sqlite:sqlite-bundled` (2.7.1, matching the pinned sqlite version) to `testImplementation` in `libs.versions.toml` so `AppDatabase` can be instantiated in JVM Kotest. The first Kotest fixture that builds `AppDatabase` in-memory is the acceptance test for this choice; if the Room 3 builder demands a specific driver shape, use what the bundled artifact provides (record exact artifacts used in the bead on close).
-- **Kotest journal-invariant suite** (the behavioral half of the schema gate; each invariant is a spec — spec §6 edge cases):
+- **Kotest-only idiom** in `src/test` (JUnit platform already configured) — JVM specs for domain models/events and the file-backed stores; database behavior is NOT covered here (see the on-device suite below).
+- **On-device database tests (landed m0.7):** Room tests run on-device in `src/androidTest` per official Room testing guidance — this project uses non-KMP Room 3, so the JVM `sqlite-bundled` path (the Room KMP route) is rejected. Canonical fixture shape (`AppDatabaseFixtureTest`, `AppDatabaseRule`): JUnit4 + `AndroidJUnit4` + `runTest`, per-test `Room.inMemoryDatabaseBuilder<AppDatabase>(context).setDriver(BundledSQLiteDriver())`, closed in `@After`; runs via `:app:connectedDebugAndroidTest`.
+- **On-device journal-invariant suite** (the behavioral half of the schema gate; JUnit4 `JournalInvariantTest` beside the D7 fixture, `JournalWriterImpl` constructed directly — no Koin; landed m0.10; each invariant is a spec — spec §6 edge cases):
   1. Gapless, unique `(playthroughId, seq)` after sequential appends.
   2. Append = one transaction: event row + `nextEventSeq` advance commit together (no partial state observable).
   3. Status-affecting correction appends a `correctsEventId`-linked row **and** patches `Capture.currentStatus` + dupe-count derivation; original row untouched.
@@ -202,24 +209,24 @@ Loader contract (`data/reference/`):
   6. Solo run invariant: a 1-player run yields zero `RouteSlot`/zero `PartnerLink` rows; `isSoulLink ⇔ count(Player) ≥ 2` holds trivially (no column to drift).
   7. `RouteSlot` uniqueness: second slot for the same `(pt, route, playerSortOrder)` is rejected; membership derivation returns exactly the non-null `captureId`s.
   8. Renumber round-trip (M3-shaped): reorder ⇒ `seq` values exactly 1..N, `nextEventSeq = N+1` (schema support proven in M0).
-- **On-device (androidTest, `room3-testing` already in `androidTestImplementation`):** v1 schema assertion test — build the real DB, assert the 7 tables + exact index set exist (this is the executable version of the gate; migration tests follow the same fixture pattern per D1.4). Runs via `:app:connectedDebugAndroidTest` on a device; if no device is available at implementation time, the bead records that and the gate rests on the schema export diff.
+- **On-device (androidTest, `room3-testing` already in `androidTestImplementation`):** v1 schema assertion test — build the real DB, assert the 7 tables + exact index set exist (this is the executable version of the gate; migration tests follow the same fixture pattern per D1.4). Runs via `:app:connectedDebugAndroidTest`; headless shells cannot reliably launch the AVD, so the on-device leg is gated by the human IDE run on Pixel_9 (established m0.7).
 
 ### D8 — EventWriter: the single journal choke point (RC-6)
 
 Domain contract in `domain/event/`:
 - `EventType` — the seed vocabulary (spec §7 defers the exact list; seed is binding for M0): `capture.created`, `status.changed`, `correction.metadata`, `correction.status`. A typed set with a `String` key (write-path validated; column stays plain TEXT).
 - `JournalWriter` interface (the write-side choke point; every capture-row + event pair flows through it):
-  - `append(Playthrough, type: EventType, payload: Json, correctsEventId: Long? = null)` — transaction: read allocator → insert entity row(s) if any → insert event(seq) → advance allocator.
+  - `append(Playthrough, type: EventType, payload: Json, correctsEventId: Long? = null)` — transaction: read allocator → insert event(seq) → advance allocator. The v1 signature carries no entity parameters — payloads reference existing rows, so the design-time "insert entity row(s) if any" step is a documented no-op; M1 composes `CaptureDao` writes around `append`.
   - `patchCurrentState(captureId, newStatus, ...)` — the capture-row patch target, only ever called from a correction flow in the same transaction as the correction event.
   - `updateMetadata(eventId, newPayload: Json)` — in-place, `correction.metadata` only.
-- Implementation in `data/db/` over `AppDatabase.withWriteTransaction` + DAOs (D1.3). No raw `EventDao.insert` calls exist outside the `JournalWriter` impl — enforced by construction (DAO is `internal`).
+- Implementation `JournalWriterImpl` in `data/db/` over `AppDatabase.withWriteTransaction` + DAOs (D1.3), bound in `di/Database.kt` (m0.9). No raw `EventDao.insert` calls outside the `JournalWriter` impl, and `updateNextEventSeq` only inside its write transaction — review-enforced conventions (m0.8 dropped `internal` visibility), not visibility.
 - Payload discipline: every `payloadJson` is a kotlinx-serialized document carrying a `"v": 1` field + the entity refs it acts on; deserialization failure degrades to "payload unreadable, show raw" — never a crash (same posture as sprites).
 
 ### D9 — Detekt / formatting gates (convention lock-in, RC-5)
 
 - `ktfmt` (Google, 140, trailing commas) + `detekt` on `src/main` only remain as configured; M0's first real code is the convention-setter, so the checks above (D2 conventions, D3 purity gate) are deliberately front-loaded.
 - No `TODO:`/`FIXME:`/`STOPSHIP:` comments (ForbiddenComment) — file a bead instead.
-- `ForbiddenComment` + `PlatformImportRestriction` (D3) are the only detekt.yml edits in M0.
+- `ForbiddenComment` + `ForbiddenImport` (D3) are the only detekt.yml edits in M0.
 
 ## Risks / Trade-offs
 
@@ -228,13 +235,13 @@ Domain contract in `domain/event/`:
 - **[RC-3 pokekotlin `-pre` drift]** → adapter isolation (D4); curated cache record, not library models.
 - **[RC-4 enum/taxonomy regret]** → event types TEXT + code vocabulary (D8); death reasons additive enum (D1); rule params versioned JSON (D1).
 - **[RC-5 detekt lock-in]** → D2/D3/D9 decisions made now, explicitly.
-- **[RC-6 two write paths, one transaction]** → `JournalWriter` choke point + Kotest suite (D8/D7); raw event DAO is `internal`.
-- **[RC-7 test harness mismatch]** → dead test deleted; Kotest-only idiom; one deliberate invariant-discovery spec per journal rule (D7).
+- **[RC-6 two write paths, one transaction]** → `JournalWriter` choke point + on-device invariant suite (D8/D7); raw event DAO access is a review-enforced convention (no `internal` visibility, m0.8).
+- **[RC-7 test harness mismatch]** → dead test deleted; Kotest-only idiom for JVM specs; on-device JUnit4 suite for all database behavior (D7).
 - **[RC-8 bundled-data versioning]** → major-version rejection + referential-integrity check at load (D5).
-- **[JVM driver choice unproven]** → the first in-memory `AppDatabase` Kotest fixture is the acceptance test (D7); artifact set recorded on close.
+- **[JVM driver choice]** → resolved at m0.7: no JVM driver — Room tests run on-device (`BundledSQLiteDriver`); the JVM `sqlite-bundled` path is the Room KMP route and is rejected (D7).
 - **[File cache vs cache-table fork]** → file store chosen (D4) to keep the frozen schema at exactly 7 tables; trade-off: cache has no transactional coupling with the journal (acceptable — cache is best-effort by design and lookup degrades, never crashes).
 - **[`order` keyword risk]** → build-time KSP check (D1.1); rename only surfaces if the build forces it, and would be flagged before schema freeze is declared.
-- **[No device for androidTest]** → gate rests on schema export + JVM suite; on-device test recorded as pending, not blocking (D7).
+- **[No device for androidTest]** → headless AVD launches unreliable; the on-device leg is gated by the human IDE run on Pixel_9, and the JVM gates (schema export + unit suite) never regress alone (D7).
 
 ## Migration Plan
 
