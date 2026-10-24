@@ -137,6 +137,7 @@ com.kronos.nuzlink
 |  +-- model/                // Playthrough, Player, Capture, Rule, Event, RouteSlot, PartnerLink;
 |  |                         //   enums CaptureStatus, DeathReason, RuleEnforcement
 |  +-- event/                // EventType vocabulary (D8), EventWriter contract, JournalWriter contract
+|  +-- species/              // SpeciesRef — domain-boundary type for the SpeciesRepository contract (landed m0.11)
 +-- data/
    +-- db/                   // Room entities, DAOs, AppDatabase, JournalWriter impl
    +-- species/              // SpeciesRepository impl, pokekotlin adapter, file cache store

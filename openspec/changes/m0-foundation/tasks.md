@@ -24,7 +24,7 @@
 
 ## 5. Species reference (offline-first)
 
-- [ ] 5.1 Implement the file-backed `SpeciesCacheStore` (`filesDir/species_cache/`, curated `SpeciesRef { speciesId, name, spritesJson, cachedAt }`, per-species JSON files) — verify: Kotest spec (temp dir) proves hit/miss/write-back and that a corrupt cache file degrades to a miss without throwing
+- [x] 5.1 Implement the file-backed `SpeciesCacheStore` (`filesDir/species_cache/`, curated `SpeciesRef { speciesId, name, spritesJson, cachedAt }`, per-species JSON files) — verify: Kotest spec (temp dir) proves hit/miss/write-back and that a corrupt cache file degrades to a miss without throwing
 - [ ] 5.2 Implement `PokeKotlinAdapter` (the only file importing `co.pokeapi.pokekotlin`) and the `SpeciesRepository` impl with the cache → live → degraded order and cache write-back on live success — verify: build passes, `grep -r "pokekotlin" app/src/main/java --include=*.kt` shows imports only in the adapter file, and a Kotest spec exercises the lookup order with a stubbed live provider
 - [ ] 5.3 Wire `speciesModule` (design D2: `PokeApi` single, store single, repository factory) — verify: a Koin Kotest spec resolves `SpeciesRepository` from the graph (with `stopKoin` in teardown) and `:app:detekt` passes
 
