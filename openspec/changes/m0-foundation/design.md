@@ -18,7 +18,7 @@ Pinned stack (do not revisit): Room **3** = `androidx.room3:room3-*:3.0.3`, KSP-
 
 **Non-Goals:**
 - No M1+ features: no run/capture UI screens (the shell renders a placeholder root), no rules engine, no timeline UI, no Soul Link propagation, no export/import.
-- No sprite *display* (coil is not in the catalog and not part of M0; the cache stores sprite URLs only).
+- No sprite *display* (the cache stores sprite URLs only; the app-wide Coil `ImageLoader` is staged for M1, landed m0.12).
 - No migrations beyond v1 (v1 is the first schema; the migration *mechanism* is proven, not exercised).
 - No other regions beyond Kanto (Johto is M1).
 - No cross-device sync, no multi-process, no file-based backup of the DB.
@@ -137,10 +137,10 @@ com.kronos.nuzlink
 |  +-- model/                // Playthrough, Player, Capture, Rule, Event, RouteSlot, PartnerLink;
 |  |                         //   enums CaptureStatus, DeathReason, RuleEnforcement
 |  +-- event/                // EventType vocabulary (D8), EventWriter contract, JournalWriter contract
-|  +-- species/              // SpeciesRef — domain-boundary type for the SpeciesRepository contract (landed m0.11)
+|  +-- species/              // SpeciesRef + SpeciesSprites — domain-boundary types for the SpeciesRepository contract (landed m0.11, m0.12)
 +-- data/
    +-- db/                   // Room entities, DAOs, AppDatabase, JournalWriter impl
-   +-- species/              // SpeciesRepository impl, pokekotlin adapter, file cache store
+   +-- species/              // SpeciesRepositoryImpl (sole implementor of the domain SpeciesRepository), file cache store
    +-- reference/            // bundled dex/location loaders (asset → in-memory per-region)
 +-- ui/
    +-- theme/                // (exists)
@@ -155,11 +155,11 @@ Dependency direction `ui → domain ← data`; domain has **zero** `android.*`/`
 
 Spec §2.1 says reference data is *not* in the relational DB; §2.6 Option A allows "a dedicated cache table **or file store**." **Decision: file store** — keeps the frozen schema at exactly 7 tables (no cache-eviction semantics entangled in the gate), and the cache is cache-shaped (keyed files), not record-shaped.
 
-- Store: one JSON file per species under `filesDir/species_cache/` (path per `speciesId`), curated kotlinx-serialized record `SpeciesRef { speciesId: Int, name: String, spritesJson: String, cachedAt: Long }` — the few sprite URLs the UI will draw, not the whole pokekotlin model (RC-3 immunity to `-pre` model churn).
+- Store: one JSON file per species under `filesDir/species_cache/` (path per `speciesId`), curated kotlinx-serialized record `SpeciesRef { speciesId: Int, name: String, sprites: SpeciesSprites, cachedAt: Long }` — `sprites` is the typed `@Serializable SpeciesSprites { front: String? = null, back: String? = null }` (both in `domain/species/SpeciesRef.kt`): `front` = the API's `frontDefault`, `back` = `backDefault`, `null` = no image for that orientation — the few sprite URLs the UI will draw, no bitmaps, never the whole pokekotlin sprites model (RC-3 immunity to `-pre` model churn).
 - Lookup order (binding): **cache file → live `PokeApi` → degraded**. Success on the live path writes the cache file back.
 - Degradation (never a crash): missing sprite URL → placeholder; cache read failure → fall through to live; live unreachable → capture still succeeds via the bundled dex list (id + manual name entry), and every `Capture` row's `speciesName` snapshot keeps existing data readable offline.
-- Isolation (RC-3): only `data/species/PokeKotlinAdapter` imports `co.pokeapi.pokekotlin`; it implements the domain `SpeciesRepository` interface; pokekotlin `NamedHandle`/`PokemonVariety` types never cross the boundary. `SpeciesRef` uses the canonical National Dex id — same identity space as the bundled dex list and `Capture.speciesId` (no mapping table, ever).
-- No coil, no image loading in M0 (sprite display lands with the UI that needs it; URLs only).
+- Isolation (RC-3): only `data/species/SpeciesRepositoryImpl` imports `co.pokeapi.pokekotlin`; it is the sole implementor of the domain `SpeciesRepository` interface, its live seam is an injected `PokeApi` (production binding: `PokeApi.Default`, lands with the Koin wiring in m0.13), and the PokeApi→`SpeciesRef` mapping is private inside the impl; pokekotlin `PokeApi`/`PokemonVariety` types never cross the boundary. `SpeciesRef` uses the canonical National Dex id — same identity space as the bundled dex list and `Capture.speciesId` (no mapping table, ever).
+- No sprite *display* in M0 (URLs only). Staged for M1 (landed m0.12): the app-wide Coil 3 `ImageLoader` via `SingletonImageLoader.Factory` in `NuzlinkApp` and the `INTERNET` permission.
 
 ### D5 — Bundled reference data: Kanto, versioned asset files (authoring answered per spec §5)
 
@@ -199,7 +199,7 @@ Loader contract (`data/reference/`):
 ### D7 — Test foundation (RC-7 fix)
 
 - **Delete** `src/test/.../ExampleUnitTest.kt` (dead JUnit4 — silently skipped, the trap). `src/androidTest/.../ExampleInstrumentedTest.kt` is replaced in M0 (task 7.2) by the shell smoke test + schema assertion, since the shell lands in the same milestone.
-- **Kotest-only idiom** in `src/test` (JUnit platform already configured) — JVM specs for domain models/events and the file-backed stores; database behavior is NOT covered here (see the on-device suite below).
+- **Kotest-only idiom** in `src/test` (JUnit platform already configured) — JVM specs for domain models/events and the file-backed stores; database behavior is NOT covered here (see the on-device suite below). Mocks: `mockk` (testImplementation) — the species-lookup spec mocks `PokeApi` directly.
 - **On-device database tests (landed m0.7):** Room tests run on-device in `src/androidTest` per official Room testing guidance — this project uses non-KMP Room 3, so the JVM `sqlite-bundled` path (the Room KMP route) is rejected. Canonical fixture shape (`AppDatabaseFixtureTest`, `AppDatabaseRule`): JUnit4 + `AndroidJUnit4` + `runTest`, per-test `Room.inMemoryDatabaseBuilder<AppDatabase>(context).setDriver(BundledSQLiteDriver())`, closed in `@After`; runs via `:app:connectedDebugAndroidTest`.
 - **On-device journal-invariant suite** (the behavioral half of the schema gate; JUnit4 `JournalInvariantTest` beside the D7 fixture, `JournalWriterImpl` constructed directly — no Koin; landed m0.10; each invariant is a spec — spec §6 edge cases):
   1. Gapless, unique `(playthroughId, seq)` after sequential appends.
@@ -233,7 +233,7 @@ Domain contract in `domain/event/`:
 
 - **[RC-1 schema drift after v1 freeze]** → additive-only policy (spec §2.7); every migration ships with a `room3-testing` fixture test; the export-diff in CI-less local gate is the visible cost.
 - **[RC-2 Nav3 alpha churn]** → single-file shell (D6); route keys app-owned; screens constructor-injected.
-- **[RC-3 pokekotlin `-pre` drift]** → adapter isolation (D4); curated cache record, not library models.
+- **[RC-3 pokekotlin `-pre` drift]** → `SpeciesRepositoryImpl` isolation (D4); curated cache record, not library models.
 - **[RC-4 enum/taxonomy regret]** → event types TEXT + code vocabulary (D8); death reasons additive enum (D1); rule params versioned JSON (D1).
 - **[RC-5 detekt lock-in]** → D2/D3/D9 decisions made now, explicitly.
 - **[RC-6 two write paths, one transaction]** → `JournalWriter` choke point + on-device invariant suite (D8/D7); raw event DAO access is a review-enforced convention (no `internal` visibility, m0.8).

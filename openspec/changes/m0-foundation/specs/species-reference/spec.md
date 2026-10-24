@@ -36,7 +36,7 @@ Any failure in species lookup, sprite resolution, or cache I/O SHALL degrade to 
 - **THEN** the lookup falls through to the live provider, and capture rows already stored display their snapshot name regardless
 
 ### Requirement: Pokémon provider types are isolated in the data layer
-Types from the external Pokémon data library SHALL be confined to the data-layer adapter that implements the domain species interface. Domain models and UI SHALL express species using the app's own identity (canonical id + display name), which is the same identity space as the bundled dex lists.
+Types from the external Pokémon data library SHALL be confined to the data-layer `SpeciesRepositoryImpl` (the only `app/src/main` file importing `co.pokeapi.pokekotlin`), which implements the domain species interface. Domain models and UI SHALL express species using the app's own identity (canonical id + display name), which is the same identity space as the bundled dex lists.
 
 #### Scenario: No provider types in domain or UI
 - **WHEN** domain code or UI code references species
