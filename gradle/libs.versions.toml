@@ -15,9 +15,11 @@ nav3Material3Adaptive = "1.4.0-alpha03"
 kotlinx-serialization = "1.11.0"
 koin = "4.2.2"
 koin-plugin = "1.2.1"
+coil = "3.6.3"
 room3 = "3.0.3"
 sqlite = "2.7.1"
 kotest = "6.2.6"
+mockk = "1.14.11"
 detekt = "2.0.0-alpha.6"
 detekt-koin = "1.1.1"
 detekt-compose = "0.6.8"
@@ -49,6 +51,10 @@ koin-bom = { group = "io.insert-koin", name = "koin-bom", version.ref = "koin" }
 koin-androidx-compose = { group = "io.insert-koin", name = "koin-androidx-compose" }
 koin-androidx-compose-navigation = { group = "io.insert-koin", name = "koin-androidx-compose-navigation" }
 
+# Coil
+coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
+coil-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
+
 # Room
 androidx-room3-runtime = { module = "androidx.room3:room3-runtime", version.ref = "room3" }
 androidx-room3-compiler = { module = "androidx.room3:room3-compiler", version.ref = "room3" }
@@ -75,6 +81,7 @@ compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4
 kotest-runner = { group = "io.kotest", name = "kotest-runner-junit5", version.ref = "kotest" }
 kotest-assertions = { group = "io.kotest", name = "kotest-assertions-core", version.ref = "kotest" }
 kotest-property = { group = "io.kotest", name = "kotest-property", version.ref = "kotest" }
+mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -90,6 +97,7 @@ ktfmt = { id = "com.ncorti.ktfmt.gradle", version.ref = "ktfmt" }
 compose = ["compose-ui", "compose-ui-graphics", "compose-ui-tooling-preview", "compose-material3"]
 nav3 = ["nav3-runtime", "nav3-ui", "nav3-lifecycle-viewmodel", "nav3-material3-adaptive"]
 koin = ["koin-androidx-compose", "koin-androidx-compose-navigation"]
+coil = ["coil-compose", "coil-okhttp"]
 room3 = ["androidx-room3-runtime", "sqlite-android", "sqlite-android-async"]
 kotest = ["kotest-runner", "kotest-assertions", "kotest-property"]
 kotlinx-serialization = ["kotlinx-serialization-core", "kotlinx-serialization-json"]

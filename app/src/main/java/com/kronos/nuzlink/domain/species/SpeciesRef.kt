@@ -7,13 +7,19 @@ import kotlinx.serialization.Serializable
  * in `domain/` even though its only M0 consumer is the file-backed cache store in `data/species/`.
  *
  * Carries exactly what the UI draws and nothing more (RC-3: immunity to pokekotlin `-pre` model churn) — a name snapshot plus the few
- * sprite URLs as pre-serialized JSON ([spritesJson]); no coil, no image loading, URLs only. [speciesId] is the canonical National Dex id —
- * the same identity space as the bundled dex list and `Capture.speciesId`, with no mapping table ever.
+ * sprite URLs as a typed [sprites] record; no coil, no image loading, URLs only. [speciesId] is the canonical National Dex id — the same
+ * identity space as the bundled dex list and `Capture.speciesId`, with no mapping table ever.
  */
 @Serializable
 data class SpeciesRef(
   val speciesId: Int,
   val name: String,
-  val spritesJson: String,
+  val sprites: SpeciesSprites,
   val cachedAt: Long,
+)
+
+@Serializable
+data class SpeciesSprites(
+  val front: String? = null,
+  val back: String? = null,
 )

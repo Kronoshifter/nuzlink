@@ -95,6 +95,9 @@ dependencies {
   implementation(platform(libs.koin.bom))
   implementation(libs.bundles.koin)
 
+  // Coil
+  implementation(libs.bundles.coil)
+
   // Room
   implementation(libs.bundles.room3)
   ksp(libs.androidx.room3.compiler)
@@ -109,6 +112,7 @@ dependencies {
   // Testing
   testImplementation(libs.junit)
   testImplementation(libs.bundles.kotest)
+  testImplementation(libs.mockk)
   androidTestImplementation(platform(libs.compose.bom))
   androidTestImplementation(libs.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)

@@ -1,6 +1,7 @@
 package com.kronos.nuzlink.data.species
 
 import com.kronos.nuzlink.domain.species.SpeciesRef
+import com.kronos.nuzlink.domain.species.SpeciesSprites
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import java.nio.file.Files
@@ -18,7 +19,13 @@ class SpeciesCacheStoreSpec :
 
     "save then load round-trips all four fields at the documented file path" {
       val store = SpeciesCacheStore(createTempDirectory("species-cache-test"), json)
-      val ref = SpeciesRef(speciesId = 1, name = "Bulbasaur", spritesJson = """{"front":"https://example.com/1.png"}""", cachedAt = 42L)
+      val ref =
+        SpeciesRef(
+          speciesId = 1,
+          name = "Bulbasaur",
+          sprites = SpeciesSprites(front = "https://example.com/1.png", back = null),
+          cachedAt = 42L,
+        )
 
       store.save(ref)
 
@@ -34,7 +41,7 @@ class SpeciesCacheStoreSpec :
 
     "a corrupt cache file degrades to a miss without throwing" {
       val store = SpeciesCacheStore(createTempDirectory("species-cache-test"), json)
-      store.save(SpeciesRef(speciesId = 4, name = "Charmander", spritesJson = "{}", cachedAt = 7L))
+      store.save(SpeciesRef(speciesId = 4, name = "Charmander", sprites = SpeciesSprites(front = null, back = null), cachedAt = 7L))
 
       store.fileFor(4).writeText("not-json{{{")
 
@@ -44,7 +51,7 @@ class SpeciesCacheStoreSpec :
     "a record whose speciesId disagrees with the file key is a miss" {
       val store = SpeciesCacheStore(createTempDirectory("species-cache-test"), json)
 
-      store.fileFor(7).writeText("""{"speciesId":9,"name":"Mewtwo","spritesJson":"{}","cachedAt":1}""")
+      store.fileFor(7).writeText("""{"speciesId":9,"name":"Mewtwo","sprites":{"front":null,"back":null},"cachedAt":1}""")
 
       store.load(7) shouldBe null
     }
