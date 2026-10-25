@@ -114,7 +114,7 @@ The journal choke point (D8) composes `EventDao` + `CaptureDao` + allocator upda
 
 Module inventory (flat, small, acyclic `includes` — none needed; one bootstrap list):
 - `di/Database.kt` → `databaseModule`: `AppDatabase` **eager** `single(createdAtStart)` (the DB is the one justified eager singleton — within the ≤10 `ExcessiveCreatedAtStart` budget), DAO `factory`/`single`s, `JournalWriter` (D8) impl, repository `factory`/`single`s.
-- `di/Species.kt` → `speciesModule`: `PokeApi` `single` (kotlinx-serialization, ktor defaults), `SpeciesCacheStore` `single`, `SpeciesRepository` `factory`.
+- `di/Species.kt` → `speciesModule`: `PokeApi` `single` (kotlinx-serialization, ktor defaults), `SpeciesCache` `single`, `SpeciesRepository` `single`.
 - `di/Reference.kt` → `referenceModule`: per-region reference `single`s (lazy — loaded on first use, D5).
 - `di/Navigation.kt` → `navigationModule`: route-key providers / navigation composition factories (kept trivial in M0; M1 grows it).
 
@@ -155,7 +155,7 @@ Dependency direction `ui → domain ← data`; domain has **zero** `android.*`/`
 
 Spec §2.1 says reference data is *not* in the relational DB; §2.6 Option A allows "a dedicated cache table **or file store**." **Decision: file store** — keeps the frozen schema at exactly 7 tables (no cache-eviction semantics entangled in the gate), and the cache is cache-shaped (keyed files), not record-shaped.
 
-- Store: one JSON file per species under `filesDir/species_cache/` (path per `speciesId`), curated kotlinx-serialized record `SpeciesRef { speciesId: Int, name: String, sprites: SpeciesSprites, cachedAt: Long }` — `sprites` is the typed `@Serializable SpeciesSprites { front: String? = null, back: String? = null }` (both in `domain/species/SpeciesRef.kt`): `front` = the API's `frontDefault`, `back` = `backDefault`, `null` = no image for that orientation — the few sprite URLs the UI will draw, no bitmaps, never the whole pokekotlin sprites model (RC-3 immunity to `-pre` model churn).
+- Store: one JSON file per species under `noBackupFilesDir/species_cache/` (path per `speciesId`), curated kotlinx-serialized record `SpeciesRef { speciesId: Int, name: String, sprites: SpeciesSprites, cachedAt: Long }` — `sprites` is the typed `@Serializable SpeciesSprites { front: String? = null, back: String? = null }` (both in `domain/species/SpeciesRef.kt`): `front` = the API's `frontDefault`, `back` = `backDefault`, `null` = no image for that orientation — the few sprite URLs the UI will draw, no bitmaps, never the whole pokekotlin sprites model (RC-3 immunity to `-pre` model churn).
 - Lookup order (binding): **cache file → live `PokeApi` → degraded**. Success on the live path writes the cache file back.
 - Degradation (never a crash): missing sprite URL → placeholder; cache read failure → fall through to live; live unreachable → capture still succeeds via the bundled dex list (id + manual name entry), and every `Capture` row's `speciesName` snapshot keeps existing data readable offline.
 - Isolation (RC-3): only `data/species/SpeciesRepositoryImpl` imports `co.pokeapi.pokekotlin`; it is the sole implementor of the domain `SpeciesRepository` interface, its live seam is an injected `PokeApi` (production binding: `PokeApi.Default`, lands with the Koin wiring in m0.13), and the PokeApi→`SpeciesRef` mapping is private inside the impl; pokekotlin `PokeApi`/`PokemonVariety` types never cross the boundary. `SpeciesRef` uses the canonical National Dex id — same identity space as the bundled dex list and `Capture.speciesId` (no mapping table, ever).

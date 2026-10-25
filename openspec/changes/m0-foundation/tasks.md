@@ -24,9 +24,9 @@
 
 ## 5. Species reference (offline-first)
 
-- [x] 5.1 Implement the file-backed `SpeciesCacheStore` (`filesDir/species_cache/`, curated `SpeciesRef { speciesId, name, sprites, cachedAt }`, per-species JSON files) — verify: Kotest spec (temp dir) proves hit/miss/write-back and that a corrupt cache file degrades to a miss without throwing
+- [x] 5.1 Implement the file-backed `SpeciesCache` (`noBackupFilesDir/species_cache/`, curated `SpeciesRef { speciesId, name, sprites, cachedAt }`, per-species JSON files) — verify: Kotest spec (temp dir) proves hit/miss/write-back and that a corrupt cache file degrades to a miss without throwing
 - [x] 5.2 Implement the `SpeciesRepository` impl (`SpeciesRepositoryImpl` in `data/species`, the only file importing `co.pokeapi.pokekotlin`) using the injected `PokeApi` directly (PokeApi→`SpeciesRef` mapping private inside the impl; `SpeciesRef`/`SpeciesSprites` in `domain/species/`) with the cache → live → degraded order and cache write-back on live success — verify: build passes, `grep -r "pokekotlin" app/src/main/java --include=*.kt` shows imports only in `SpeciesRepositoryImpl.kt`, and a Kotest spec exercises the lookup order with a mockk-mocked `PokeApi`
-- [ ] 5.3 Wire `speciesModule` (design D2: `PokeApi` single, store single, repository factory) — verify: a Koin Kotest spec resolves `SpeciesRepository` from the graph (with `stopKoin` in teardown) and `:app:detekt` passes
+- [x] 5.3 Wire `speciesModule` (design D2: `PokeApi` single, store single, repository factory) — verify: a Koin Kotest spec resolves `SpeciesRepository` from the graph (with `stopKoin` in teardown) and `:app:detekt` passes
 
 ## 6. Bundled reference data (Kanto)
 
