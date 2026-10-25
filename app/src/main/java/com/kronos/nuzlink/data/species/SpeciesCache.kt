@@ -14,8 +14,8 @@ import kotlinx.serialization.json.Json
  * m0.12 repository's concern, not this class'.
  *
  * On-disk contract: the record for species N lives at [fileFor] — `baseDir/N.json` — as a UTF-8 kotlinx-serialized [SpeciesRef] document
- * with the four field names exactly as declared on the data class. The production base directory is `filesDir/species_cache`; that wiring
- * (task 5.3) passes the path in, so this class stays JVM-testable against a temp dir.
+ * with the four field names exactly as declared on the data class. The production base directory is `noBackupFilesDir/species_cache`; that
+ * wiring (task 5.3) passes the path in, so this class stays JVM-testable against a temp dir.
  *
  * [json] is injected, not constructed here: task 5.3's DI wiring owns the ONE shared `Json` instance (`Json { ignoreUnknownKeys = true }`)
  * and passes it in — one process-wide instance for forward-compat reads, no separate `Json` single in the graph; the on-disk contract above
@@ -25,7 +25,7 @@ import kotlinx.serialization.json.Json
  * unparseable file, or a record whose `speciesId` disagrees with the file key. [save] is the write-back path; it replaces any existing file
  * atomically (temp file in the same directory + move), so a reader can never observe a half-written entry.
  */
-class SpeciesCacheStore(
+class SpeciesCache(
   private val baseDir: Path,
   private val json: Json,
 ) {

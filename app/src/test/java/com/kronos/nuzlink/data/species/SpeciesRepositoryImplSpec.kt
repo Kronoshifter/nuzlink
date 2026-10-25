@@ -93,7 +93,7 @@ class SpeciesRepositoryImplSpec :
     }
   })
 
-private fun newStore(): SpeciesCacheStore = SpeciesCacheStore(createTempDirectory("species-repo-test"), jsonForTest())
+private fun newStore(): SpeciesCache = SpeciesCache(createTempDirectory("species-repo-test"), jsonForTest())
 
 /** Minimal but model-complete PokeAPI /pokemon/1 response; backUrl interpolates the quoted URL or null. */
 private fun pokemonFixture(backUrl: String): String =

@@ -27,18 +27,18 @@ import com.kronos.nuzlink.domain.species.SpeciesSprites
  *   orientation. Anything beyond front/back default is the UI's problem in M1.
  *
  * Degrades, never crashes (D4): every live failure — network, HTTP 404, parse — yields null from [getSpecies], which the repository treats
- * as "live unavailable". Write-back failure is a degrade, not an error: [SpeciesCacheStore.save] throws on IO failure, but a failed
- * write-back must NOT fail the lookup — the in-memory result still returns (it simply stays uncached until the next attempt), so the save
- * is wrapped and its exception swallowed.
+ * as "live unavailable". Write-back failure is a degrade, not an error: [SpeciesCache.save] throws on IO failure, but a failed write-back
+ * must NOT fail the lookup — the in-memory result still returns (it simply stays uncached until the next attempt), so the save is wrapped
+ * and its exception swallowed.
  */
 class SpeciesRepositoryImpl(
-  private val store: SpeciesCacheStore,
+  private val cache: SpeciesCache,
   private val pokeApi: PokeApi,
 ) : SpeciesRepository {
 
   override suspend fun getSpecies(speciesId: Int): SpeciesRef? =
-    store.load(speciesId)
-      ?: runCatching { pokeApi.getPokemonVariety(speciesId).toSpeciesRef() }.getOrNull()?.also { runCatching { store.save(it) } }
+    cache.load(speciesId)
+      ?: runCatching { pokeApi.getPokemonVariety(speciesId).toSpeciesRef() }.getOrNull()?.also { runCatching { cache.save(it) } }
 
   /** Maps a live [PokemonVariety] to the curated [SpeciesRef]; see the class KDoc for the sprites contract. */
   private fun PokemonVariety.toSpeciesRef(): SpeciesRef {

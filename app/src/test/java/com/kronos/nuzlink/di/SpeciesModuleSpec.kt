@@ -1,7 +1,7 @@
 package com.kronos.nuzlink.di
 
 import co.pokeapi.pokekotlin.PokeApi
-import com.kronos.nuzlink.data.species.SpeciesCacheStore
+import com.kronos.nuzlink.data.species.SpeciesCache
 import com.kronos.nuzlink.data.species.SpeciesRepositoryImpl
 import com.kronos.nuzlink.domain.species.SpeciesRepository
 import io.kotest.core.spec.style.StringSpec
@@ -19,9 +19,9 @@ import org.koin.plugin.module.dsl.single
 
 /**
  * Koin spec for the species graph (bead m0.13 verify clause). A JVM spec has no Android `Context`, so it cannot resolve the production
- * `speciesModule` — whose store binding builds from `Context.filesDir`. Instead this spec starts its own Koin root that reuses the
- * PRODUCTION repository binding (`single<SpeciesRepositoryImpl>() bind SpeciesRepository::class`) with a JVM temp-dir [SpeciesCacheStore]
- * and a mockk'd [PokeApi] standing in for the production networked single.
+ * `speciesModule` — whose store binding builds from `Context.noBackupFilesDir`. Instead this spec starts its own Koin root that reuses the
+ * PRODUCTION repository binding (`single<SpeciesRepositoryImpl>() bind SpeciesRepository::class`) with a JVM temp-dir [SpeciesCache] and a
+ * mockk'd [PokeApi] standing in for the production networked single.
  */
 class SpeciesModuleSpec :
   StringSpec({
@@ -42,11 +42,10 @@ class SpeciesModuleSpec :
 
 private fun testSpeciesModule() = module {
   single<PokeApi> { mockk() }
-  single { create(::speciesCacheStoreForSpec) }
+  single { create(::speciesCacheForSpec) }
   single<SpeciesRepositoryImpl>() bind SpeciesRepository::class
 }
 
 private const val SPECIES_MODULE_SPEC = "species-module-spec"
 
-private fun speciesCacheStoreForSpec(): SpeciesCacheStore =
-  SpeciesCacheStore(createTempDirectory(SPECIES_MODULE_SPEC), Json { ignoreUnknownKeys = true })
+private fun speciesCacheForSpec(): SpeciesCache = SpeciesCache(createTempDirectory(SPECIES_MODULE_SPEC), Json { ignoreUnknownKeys = true })
