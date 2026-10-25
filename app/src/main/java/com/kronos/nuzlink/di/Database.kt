@@ -13,30 +13,30 @@ import com.kronos.nuzlink.data.db.dao.PlaythroughDao
 import com.kronos.nuzlink.data.db.dao.RouteSlotDao
 import com.kronos.nuzlink.data.db.dao.RuleDao
 import com.kronos.nuzlink.domain.event.JournalWriter
-import org.koin.core.module.dsl.createdAtStart
-import org.koin.core.module.dsl.singleOf
-import org.koin.core.module.dsl.withOptions
 import org.koin.dsl.bind
 import org.koin.dsl.module
 import org.koin.dsl.onClose
 import org.koin.plugin.module.dsl.create
+import org.koin.plugin.module.dsl.single
 
 /**
  * Database graph (design D2). The AppDatabase eager `single(createdAtStart)` is the one justified eager singleton. The seven DAO `factory`
  * bindings are compile-time projections of the frozen schema; [JournalWriter] (D8) binds to its impl so features inject the contract.
  * Repository factories land in later beads.
  */
-val databaseModule = module {
-  single { create(::createDatabase) } withOptions { createdAtStart() } onClose { it?.close() }
-  factory { create(::playthroughDao) } withOptions { createdAtStart() }
-  factory { create(::playerDao) } withOptions { createdAtStart() }
-  factory { create(::captureDao) } withOptions { createdAtStart() }
-  factory { create(::ruleDao) } withOptions { createdAtStart() }
-  factory { create(::eventDao) } withOptions { createdAtStart() }
-  factory { create(::routeSlotDao) } withOptions { createdAtStart() }
-  factory { create(::partnerLinkDao) } withOptions { createdAtStart() }
-  singleOf(::JournalWriterImpl) bind JournalWriter::class
-}
+val databaseModule =
+  module(createdAtStart = true) {
+    includes(dispatcherModule)
+    single { create(::createDatabase) } onClose { it?.close() }
+    factory { create(::playthroughDao) }
+    factory { create(::playerDao) }
+    factory { create(::captureDao) }
+    factory { create(::ruleDao) }
+    factory { create(::eventDao) }
+    factory { create(::routeSlotDao) }
+    factory { create(::partnerLinkDao) }
+    single<JournalWriterImpl>() bind JournalWriter::class
+  }
 
 private const val NUZLINK_DB_NAME = "nuzlink.db"
 
