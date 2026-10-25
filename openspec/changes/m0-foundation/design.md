@@ -102,7 +102,7 @@ All DAO functions `suspend`. A single `AppDatabase` (`@Database(entities = [all 
 - Package layout: entities in `data/db/entity/`, DAOs in `data/db/dao/`, `AppDatabase` + `Converters` at the `data/db/` root.
 - `Flow<T>` query variants are added on demand beside their suspend twins (first batch lands with the M1 ViewModels), never bulk-added up front.
 - `PartnerLinkDao.upsert` keeps `@Upsert` — deliberate M4 flag: Room 3's `@Upsert` generated code is a plain `INSERT` plus a primary-key-keyed `UPDATE` fallback, so a natural-key conflict with `id = 0` silently no-ops (the same trap m0.10 fixed on `RouteSlotDao` with `@Insert(onConflict = REPLACE)`).
-- `JournalWriterImpl` lives at `data/db/` (not `dao/`); bound as the `JournalWriter` in `di/Database.kt` (Koin `singleOf(::JournalWriterImpl)`, m0.9) alongside the 7 DAO `factory` bindings.
+- `JournalWriterImpl` lives at `data/db/` (not `dao/`); bound as the `JournalWriter` in `di/Database.kt` (Koin `single<JournalWriterImpl>()`, m0.9) alongside the 7 DAO `factory` bindings.
 
 The journal choke point (D8) composes `EventDao` + `CaptureDao` + allocator updates inside `AppDatabase.withWriteTransaction { ... }` — one write lane, one transaction, no partial states.
 
