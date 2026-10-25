@@ -17,9 +17,9 @@ import kotlinx.serialization.json.Json
  * with the four field names exactly as declared on the data class. The production base directory is `filesDir/species_cache`; that wiring
  * (task 5.3) passes the path in, so this class stays JVM-testable against a temp dir.
  *
- * [json] is injected, not owned: the m0.12 repository/adapter and task 5.3's DI wiring share ONE `Json` instance with one config (e.g.
- * `ignoreUnknownKeys = true` for forward-compat reads) — choosing that config is the caller's responsibility; the on-disk contract above is
- * unchanged by it.
+ * [json] is injected, not constructed here: task 5.3's DI wiring owns the ONE shared `Json` instance (`Json { ignoreUnknownKeys = true }`)
+ * and passes it in — one process-wide instance for forward-compat reads, no separate `Json` single in the graph; the on-disk contract above
+ * is unchanged by that choice.
  *
  * Degradation never crashes (D4): [load] returns null — a plain miss the caller falls through on — for a missing file, an unreadable or
  * unparseable file, or a record whose `speciesId` disagrees with the file key. [save] is the write-back path; it replaces any existing file
