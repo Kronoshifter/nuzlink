@@ -14,7 +14,7 @@ Pinned stack (do not revisit): Room **3** = `androidx.room3:room3-*:3.0.3`, KSP-
 - Freeze and implement the Room v1 schema exactly as reviewed (the milestone gate).
 - Establish the dependency graph, package convention, and navigation skeleton that M1–M5 inherit.
 - Make the journal invariants *behaviorally testable in M0* (on-device JUnit4 suite, D7), not just schema-shaped.
-- Ship Kanto reference data + a working offline-first species reference path.
+- Ship Kanto reference data (PokeAPI-sourced, disk-cached) + a working offline-first species reference path.
 
 **Non-Goals:**
 - No M1+ features: no run/capture UI screens (the shell renders a placeholder root), no rules engine, no timeline UI, no Soul Link propagation, no export/import.
@@ -53,7 +53,7 @@ Column notes (types are SQLite storage types):
 - `Playthrough.finishedAt` — set when a run completes (M1); drives active-run queries.
 - `Capture.status` TEXT, values `ALIVE | BOXED | DEAD` (Kotlin enum `CaptureStatus`; adding values later is code-only, no migration).
 - `Capture.deathReason` TEXT NULL, Kotlin enum `DeathReason { BATTLE, LINK_FORCED, RELEASED, RULE_VIOLATION }`; NULL unless status is `DEAD`. Terminal state: no later event returns a dead capture to alive/boxed (behavioral, Kotest-enforced).
-- `Capture.location` TEXT NOT NULL — free text; region-scoped autocomplete is M1 (from bundled data, D5).
+- `Capture.location` TEXT NOT NULL — free text; region-scoped autocomplete is M1 (from the cached location name set, D5).
 - `Rule.paramsJson` — kotlinx-serialized document carrying a `"v"` field (v1 shape documented in the M2 proposal); `enforcement` TEXT, enum `RuleEnforcement { ENFORCE, ADVISE }`.
 - `Event.type` TEXT — **domain-validated vocabulary, not a DB constraint** (spec Q3-A: journal stays forward-readable for M5 import). `Event.payloadJson` — per-type kotlinx-serialized document; carries entity refs (`captureId`, `playerId`, before/after values).
 - `RouteSlot.playerSortOrder` — matches `Player.displayOrder`; deliberately no FK (a slot references a *position*, which survives the fixed-roster rule).
@@ -115,7 +115,7 @@ The journal choke point (D8) composes `EventDao` + `CaptureDao` + allocator upda
 Module inventory (flat, small, acyclic `includes` — none needed; one bootstrap list):
 - `di/Database.kt` → `databaseModule`: `AppDatabase` **eager** `single(createdAtStart)` (the DB is the one justified eager singleton — within the ≤10 `ExcessiveCreatedAtStart` budget), DAO `factory`/`single`s, `JournalWriter` (D8) impl, repository `factory`/`single`s.
 - `di/Species.kt` → `speciesModule`: `PokeApi` `single` (kotlinx-serialization, ktor defaults), `SpeciesCache` `single`, `SpeciesRepository` `single`.
-- `di/Reference.kt` → `referenceModule`: per-region reference `single`s (lazy — loaded on first use, D5).
+- `di/Reference.kt` → `referenceModule`: per-region reference `single`s — fetch+cache loaders (PokeAPI → `noBackupFilesDir`), eager fetch at startup (D5).
 - `di/Navigation.kt` → `navigationModule`: route-key providers / navigation composition factories (kept trivial in M0; M1 grows it).
 
 Bootstrap: `NuzlinkApp : Application` (new file, registered in `AndroidManifest` via `android:name`) owns `startKoin { androidContext(this); modules(databaseModule, speciesModule, referenceModule, navigationModule) }`. `AndroidContextNotFromKoin` is satisfied by design (context enters the graph only through `startKoin`).
@@ -141,7 +141,7 @@ com.kronos.nuzlink
 +-- data/
    +-- db/                   // Room entities, DAOs, AppDatabase, JournalWriter impl
    +-- species/              // SpeciesRepositoryImpl (sole implementor of the domain SpeciesRepository), file cache store
-   +-- reference/            // bundled dex/location loaders (asset → in-memory per-region)
+   +-- reference/            // fetch+cache reference loaders (PokeAPI → disk cache → per-region in-memory)
 +-- ui/
    +-- theme/                // (exists)
    +-- shell/                // Nav3 back stack, routes, entryProvider, scene strategies, scaffold
@@ -157,35 +157,20 @@ Spec §2.1 says reference data is *not* in the relational DB; §2.6 Option A all
 
 - Store: one JSON file per species under `noBackupFilesDir/species_cache/` (path per `speciesId`), curated kotlinx-serialized record `SpeciesRef { speciesId: Int, name: String, sprites: SpeciesSprites, cachedAt: Long }` — `sprites` is the typed `@Serializable SpeciesSprites { front: String? = null, back: String? = null }` (both in `domain/species/SpeciesRef.kt`): `front` = the API's `frontDefault`, `back` = `backDefault`, `null` = no image for that orientation — the few sprite URLs the UI will draw, no bitmaps, never the whole pokekotlin sprites model (RC-3 immunity to `-pre` model churn).
 - Lookup order (binding): **cache file → live `PokeApi` → degraded**. Success on the live path writes the cache file back.
-- Degradation (never a crash): missing sprite URL → placeholder; cache read failure → fall through to live; live unreachable → capture still succeeds via the bundled dex list (id + manual name entry), and every `Capture` row's `speciesName` snapshot keeps existing data readable offline.
-- Isolation (RC-3): only `data/species/SpeciesRepositoryImpl` imports `co.pokeapi.pokekotlin`; it is the sole implementor of the domain `SpeciesRepository` interface, its live seam is an injected `PokeApi` (production binding: `PokeApi.Default`, lands with the Koin wiring in m0.13), and the PokeApi→`SpeciesRef` mapping is private inside the impl; pokekotlin `PokeApi`/`PokemonVariety` types never cross the boundary. `SpeciesRef` uses the canonical National Dex id — same identity space as the bundled dex list and `Capture.speciesId` (no mapping table, ever).
+- Degradation (never a crash): missing sprite URL → placeholder; cache read failure → fall through to live; live unreachable → capture still succeeds via the cached Gen-1 dex list (id + manual name entry when the cache is cold), and every `Capture` row's `speciesName` snapshot keeps existing data readable offline.
+- Isolation (RC-3): only `data/species/SpeciesRepositoryImpl` imports `co.pokeapi.pokekotlin`; it is the sole implementor of the domain `SpeciesRepository` interface, its live seam is an injected `PokeApi` (production binding: `PokeApi.Default`, lands with the Koin wiring in m0.13), and the PokeApi→`SpeciesRef` mapping is private inside the impl; pokekotlin `PokeApi`/`PokemonVariety` types never cross the boundary. `SpeciesRef` uses the canonical National Dex id — same identity space as the (cached) Gen-1 dex list and `Capture.speciesId` (no mapping table, ever).
 - No sprite *display* in M0 (URLs only). Staged for M1 (landed m0.12): the app-wide Coil 3 `ImageLoader` via `SingletonImageLoader.Factory` in `NuzlinkApp` and the `INTERNET` permission.
 
-### D5 — Bundled reference data: Kanto, versioned asset files (authoring answered per spec §5)
+### D5 — Reference data: API-sourced from PokeAPI, cached to disk (pivot: bundling dropped)
 
-Location: `app/src/main/assets/reference/kanto/` — two files, both versioned:
+PokeAPI is the **sole authority** for both references; nothing is bundled or authored in the app. Both references are fetched at runtime and cached to disk as derived, re-fetchable data.
 
-```jsonc
-// dex.json — National Dex order; ids == canonical National Dex ids == Capture.speciesId space
-{ "version": { "major": 1, "minor": 0 }, "region": "kanto", "generation": 1,
-  "dex": [ { "id": 1, "name": "Bulbasaur" }, { "id": 2, "name": "Ivysaur" },
-           { "id": 3, "name": "Venusaur" } /* … full Gen-1 dex, 151 entries */ ] }
-
-// locations.json — flat ordered list; name is the ONLY identifier (matches free-text
-// capture.location / RouteSlot.route by string); next holds NAMES (stable vs list edits)
-{ "version": { "major": 1, "minor": 0 }, "region": "kanto", "generation": 1,
-  "locations": [
-    { "name": "Pallet Town", "order": 1, "kind": "town",  "next": [] },
-    { "name": "Route 1",     "order": 2, "kind": "route", "next": ["Viridian Forest", "Route 24"] },
-    /* … ordered, gap-free total order, kind ∈ {town, route, water, other} (UI grouping only) */
-  ] }
-```
-
-Loader contract (`data/reference/`):
-- Parse with kotlinx-serialization; `version.major` must match the loader's known major — **unknown major ⇒ explicit failure** (named error), never a mis-parse (RC-8). `minor` differences are non-fatal.
-- `name` is the only identity; `order` is a total, gap-free order; `next` entries must name existing locations (loader validates referential integrity at load; violation ⇒ explicit failure, since it signals authoring drift).
-- Lazy load on first use; **one in-memory instance per region** for process lifetime (Koin `single` in `referenceModule`); adding a region = authoring files + registering one `single`, no loader code change.
-- Kanto content in M0: full Gen-1 dex (151) + a complete, ordered Kanto location list (towns, routes, waters — the quality bar per spec §5). This is data authoring, part of M0.
+- **Species reference (Kanto in M0):** the Gen-1 dex — National Dex id + name — fetched from `GET /generation/1/pokemon-dex`. Canonical National Dex id space: ids == `Capture.speciesId`, no mapping table ever. Cached to disk.
+- **Location reference (Kanto in M0):** the Kanto location **name set** — PokeAPI `GET /location` entries filtered to `region == kanto` with a `generation-i` game_index. **Names only** — no `order`, no `kind`, no `next`: all walkthrough curation is dropped with the bundled files. Cached to disk.
+- **Caching tier:** both are re-fetchable derived data → `noBackupFilesDir` (same tier as the species-DETAIL cache `SpeciesCache`, D4/m0.12). **Eager fetch at startup** warms the cache. Accepted trade: cold start (no cache + no network) ⇒ empty reference data / empty autocomplete — never a crash.
+- **Loaders** (`data/reference/`): fetch via the injected `PokeApi` on cache miss (and at startup), parse with kotlinx-serialization, cache to disk, serve in-memory. No format-version envelope, no unknown-major rejection — that mechanism existed only to serve bundling and is gone. **One instance per region** for process lifetime (per-region Koin `single` in `referenceModule` — a fetch+cache loader, eager, not lazy); adding a region = that region's fetch parameters + one `single`, no loader code change.
+- **Kanto content in M0:** fetch the Gen-1 dex (151) + the Kanto location set from PokeAPI. **Not data authoring** — there is no authored list to review; the content is whatever PokeAPI serves for the Gen-1 Kanto scope.
+- **Distinct from the species-DETAIL cache (D4):** this species **list** (flat id + name) is separate from `SpeciesCache`/`SpeciesRef` (per-species sprites/fields, m0.12); same for locations (a name set, not per-entity detail). Both tiers sit in `noBackupFilesDir` but are independent stores: the list powers identity/autocomplete, the detail cache powers sprite/field resolution.
 
 ### D6 — Nav3 shell: one file owns navigation (RC-2 bound)
 
@@ -238,7 +223,7 @@ Domain contract in `domain/event/`:
 - **[RC-5 detekt lock-in]** → D2/D3/D9 decisions made now, explicitly.
 - **[RC-6 two write paths, one transaction]** → `JournalWriter` choke point + on-device invariant suite (D8/D7); raw event DAO access is a review-enforced convention (no `internal` visibility, m0.8).
 - **[RC-7 test harness mismatch]** → dead test deleted; Kotest-only idiom for JVM specs; on-device JUnit4 suite for all database behavior (D7).
-- **[RC-8 bundled-data versioning]** → major-version rejection + referential-integrity check at load (D5).
+- **[RC-8 reference-cache staleness]** (formerly bundled-data versioning — superseded with bundling, D5) → reference data is re-fetchable derived data in `noBackupFilesDir`, re-fetched at startup (eager) and on cache miss; staleness is bounded by fetch cadence, and every `Capture` row keeps its name snapshot, so a stale cache degrades autocomplete only — it can never corrupt journal data.
 - **[JVM driver choice]** → resolved at m0.7: no JVM driver — Room tests run on-device (`BundledSQLiteDriver`); the JVM `sqlite-bundled` path is the Room KMP route and is rejected (D7).
 - **[File cache vs cache-table fork]** → file store chosen (D4) to keep the frozen schema at exactly 7 tables; trade-off: cache has no transactional coupling with the journal (acceptable — cache is best-effort by design and lookup degrades, never crashes).
 - **[`order` keyword risk]** → build-time KSP check (D1.1); rename only surfaces if the build forces it, and would be flagged before schema freeze is declared.
@@ -254,5 +239,5 @@ Domain contract in `domain/event/`:
 
 - **`Event.correctsEventId` index**: not in the frozen index set; M3's original→correction adjacency query may want it. Additive-only in v2 — left out of v1 to keep the gate exactly as reviewed. (Flagged for Oracle.)
 - **Exact seed payload field names** for the four seed event types beyond the `"v"` + entity-ref convention — M2/M3 will document per-type shapes; M0 only needs the mechanism + one round-tripped example.
-- **Kanto location list completeness bar**: "complete" = every town/route/water a player would plausibly record a capture in, in canonical walkthrough order — data authoring judgment within the bead, not a spec change.
+- **Kanto location list completeness bar**: resolved by the API-sourced design (D5) — the location set is exactly what PokeAPI returns for the Kanto Gen-1 filter; no authoring bar remains.
 - **`ExampleInstrumentedTest` fate**: resolved — replaced in M0 (task 7.2) by the shell smoke test + schema assertion, since the shell lands in the same milestone.

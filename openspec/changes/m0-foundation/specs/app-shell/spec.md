@@ -18,7 +18,7 @@ The application SHALL initialize its dependency graph exactly once at process st
 - **THEN** it is injected by the graph via constructor, and the same service is obtainable from unit tests without an Android context
 
 ### Requirement: Package dependency direction is ui → domain ← data
-The project SHALL maintain a package layout in which the domain layer holds no Android/platform UI imports (enforced by a static-analysis gate), data-layer modules implement domain interfaces, and UI consumes domain types only. Platform providers (Pokémon data, bundled reference data) SHALL be wrapped so their types do not leak into domain or UI.
+The project SHALL maintain a package layout in which the domain layer holds no Android/platform UI imports (enforced by a static-analysis gate), data-layer modules implement domain interfaces, and UI consumes domain types only. Platform providers (Pokémon data, reference data) SHALL be wrapped so their types do not leak into domain or UI.
 
 #### Scenario: A platform import in domain fails the build
 - **WHEN** a source file in the domain package imports an Android framework type

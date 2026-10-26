@@ -18,11 +18,11 @@ Species reference lookup SHALL check the local curated cache first, then a live 
 - **THEN** a cache record is written so the same lookup never needs the network again
 
 ### Requirement: First capture works offline
-When the network is unavailable, capturing SHALL still be possible using the canonical species id from the region's bundled dex list and manual name entry, with no requirement on the live provider.
+When the network is unavailable, capturing SHALL still be possible using the canonical species id from the region's cached dex list (PokeAPI-sourced, cached to `noBackupFilesDir`) and manual name entry, with no requirement on the live provider.
 
 #### Scenario: Offline capture at first launch
 - **WHEN** the cache is empty and the network is unreachable
-- **THEN** the user can still record a capture by choosing the species from the bundled dex list for the run's region
+- **THEN** the user can still record a capture by choosing the species from the cached dex list for the run's region
 
 ### Requirement: Lookups and sprites never crash the app
 Any failure in species lookup, sprite resolution, or cache I/O SHALL degrade to a placeholder (missing sprite, name-only display) rather than an unhandled failure. A capture row's own species name snapshot SHALL remain readable regardless of cache or network state, so captured data never depends on provider availability.
@@ -36,7 +36,7 @@ Any failure in species lookup, sprite resolution, or cache I/O SHALL degrade to 
 - **THEN** the lookup falls through to the live provider, and capture rows already stored display their snapshot name regardless
 
 ### Requirement: Pokémon provider types are isolated in the data layer
-Types from the external Pokémon data library SHALL be confined to the data-layer `SpeciesRepositoryImpl` (the only `app/src/main` file importing `co.pokeapi.pokekotlin`), which implements the domain species interface. Domain models and UI SHALL express species using the app's own identity (canonical id + display name), which is the same identity space as the bundled dex lists.
+Types from the external Pokémon data library SHALL be confined to the data-layer `SpeciesRepositoryImpl` (the only `app/src/main` file importing `co.pokeapi.pokekotlin`), which implements the domain species interface. Domain models and UI SHALL express species using the app's own identity (canonical id + display name), which is the same identity space as the cached dex lists (D5).
 
 #### Scenario: No provider types in domain or UI
 - **WHEN** domain code or UI code references species
