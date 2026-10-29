@@ -14,13 +14,13 @@ Pinned stack (do not revisit): Room **3** = `androidx.room3:room3-*:3.0.3`, KSP-
 - Freeze and implement the Room v1 schema exactly as reviewed (the milestone gate).
 - Establish the dependency graph, package convention, and navigation skeleton that M1–M5 inherit.
 - Make the journal invariants *behaviorally testable in M0* (on-device JUnit4 suite, D7), not just schema-shaped.
-- Ship Kanto reference data (PokeAPI-sourced, disk-cached) + a working offline-first species reference path.
+- Ship four reference endpoint families (PokeAPI-sourced, disk-cached; D5) + a working offline-first species reference path.
 
 **Non-Goals:**
 - No M1+ features: no run/capture UI screens (the shell renders a placeholder root), no rules engine, no timeline UI, no Soul Link propagation, no export/import.
 - No sprite *display* (the cache stores sprite URLs only; the app-wide Coil `ImageLoader` is staged for M1, landed m0.12).
 - No migrations beyond v1 (v1 is the first schema; the migration *mechanism* is proven, not exercised).
-- No other regions beyond Kanto (Johto is M1).
+- No M1 usage of the four families: dex-driven capture validity, region-scoped autocomplete UI — M1 builds on the D5 contracts.
 - No cross-device sync, no multi-process, no file-based backup of the DB.
 
 ## Decisions
@@ -102,7 +102,7 @@ All DAO functions `suspend`. A single `AppDatabase` (`@Database(entities = [all 
 - Package layout: entities in `data/db/entity/`, DAOs in `data/db/dao/`, `AppDatabase` + `Converters` at the `data/db/` root.
 - `Flow<T>` query variants are added on demand beside their suspend twins (first batch lands with the M1 ViewModels), never bulk-added up front.
 - `PartnerLinkDao.upsert` keeps `@Upsert` — deliberate M4 flag: Room 3's `@Upsert` generated code is a plain `INSERT` plus a primary-key-keyed `UPDATE` fallback, so a natural-key conflict with `id = 0` silently no-ops (the same trap m0.10 fixed on `RouteSlotDao` with `@Insert(onConflict = REPLACE)`).
-- `JournalWriterImpl` lives at `data/db/` (not `dao/`); bound as the `JournalWriter` in `di/Database.kt` (Koin `single<JournalWriterImpl>()`, m0.9) alongside the 7 DAO `factory` bindings.
+- `JournalWriterImpl` lives at `data/db/` (not `dao/`); bound as the `JournalWriter` in `di/DatabaseModule.kt` (Koin `single<JournalWriterImpl>()`, m0.9) alongside the 7 DAO `factory` bindings.
 
 The journal choke point (D8) composes `EventDao` + `CaptureDao` + allocator updates inside `AppDatabase.withWriteTransaction { ... }` — one write lane, one transaction, no partial states.
 
@@ -112,13 +112,15 @@ The journal choke point (D8) composes `EventDao` + `CaptureDao` + allocator upda
 - detekt-koin4-rules (58 active, Error severity) is tuned for DSL idioms; annotation modules would trigger the `AnnotationProcessorNotConfigured` informational report on every `@Module`/`@Single` unless `skipCheck: true` is flipped in `detekt.yml` — one config change to dodge a config change, and the DSL keeps the module graph visible in a handful of files (spec RC-5).
 - `MixingDslAndAnnotations` / `MissingModuleAnnotation` gate is satisfied by picking one style.
 
-Module inventory (flat, small, acyclic `includes` — none needed; one bootstrap list):
-- `di/Database.kt` → `databaseModule`: `AppDatabase` **eager** `single(createdAtStart)` (the DB is the one justified eager singleton — within the ≤10 `ExcessiveCreatedAtStart` budget), DAO `factory`/`single`s, `JournalWriter` (D8) impl, repository `factory`/`single`s.
-- `di/Species.kt` → `speciesModule`: `PokeApi` `single` (kotlinx-serialization, ktor defaults), `SpeciesCache` `single`, `SpeciesRepository` `single`.
-- `di/Reference.kt` → `referenceModule`: per-region reference `single`s — fetch+cache loaders (PokeAPI → `noBackupFilesDir`), eager fetch at startup (D5).
-- `di/Navigation.kt` → `navigationModule`: route-key providers / navigation composition factories (kept trivial in M0; M1 grows it).
+Module inventory (flat, small, acyclic; `includes` for cohesion; one bootstrap list):
+- `di/DatabaseModule.kt` → `databaseModule`: `AppDatabase` **eager** `single(createdAtStart)` (the DB is the one justified eager singleton — within the ≤10 `ExcessiveCreatedAtStart` budget), DAO `factory`/`single`s, `JournalWriter` (D8) impl, repository `factory`/`single`s; `includes(dispatcherModule)`.
+- `di/ApiModule.kt` → `apiModule`: the `PokeApi` `single` (`PokeApi.Default`) — the sole networked client, shared process-wide.
+- `di/DispatcherModule.kt` → `dispatcherModule`: the four `CoroutineDispatcher` qualifiers (`@MainDispatcher`, `@IoDispatcher`, `@DefaultDispatcher`, `@UnconfinedDispatcher`).
+- `di/SerializationModule.kt` → `serializationModule`: the ONE shared `Json` single (`Json { ignoreUnknownKeys = true }`) — no `Json` is constructed anywhere else (D4/D5).
+- `di/DataModule.kt` → `dataModule`: all four reference families (D5) — each family's repository `single`s (bound to their impl), cache `single`s, and the four base directories under `noBackupFilesDir`; `includes(apiModule, serializationModule, dispatcherModule)`.
+- `di/NavigationModule.kt` → `navigationModule`: route-key providers / navigation composition factories (kept trivial in M0; M1 grows it).
 
-Bootstrap: `NuzlinkApp : Application` (new file, registered in `AndroidManifest` via `android:name`) owns `startKoin { androidContext(this); modules(databaseModule, speciesModule, referenceModule, navigationModule) }`. `AndroidContextNotFromKoin` is satisfied by design (context enters the graph only through `startKoin`).
+Bootstrap: `NuzlinkApp : Application` (registered in `AndroidManifest` via `android:name`) owns `startKoin { androidContext(this); modules(databaseModule, dataModule, navigationModule) }`. `AndroidContextNotFromKoin` is satisfied by design (context enters the graph only through `startKoin`).
 
 Binding conventions (recorded so M1+ contributors don't trip the 58 gates):
 - `by inject()` only inside allowed supertypes (Activity/ViewModel); everything else **constructor injection** (`NoInjectDelegate`).
@@ -132,16 +134,25 @@ Binding conventions (recorded so M1+ contributors don't trip the 58 gates):
 com.kronos.nuzlink
 +-- NuzlinkApp.kt            // Application; startKoin
 +-- MainActivity.kt          // → ui/shell (template screen removed)
-+-- di/                      // Database.kt, Species.kt, Reference.kt, Navigation.kt
++-- di/                      // ApiModule.kt, DispatcherModule.kt, SerializationModule.kt, DatabaseModule.kt,
+   // DataModule.kt, NavigationModule.kt
 +-- domain/
 |  +-- model/                // Playthrough, Player, Capture, Rule, Event, RouteSlot, PartnerLink;
 |  |                         //   enums CaptureStatus, DeathReason, RuleEnforcement
 |  +-- event/                // EventType vocabulary (D8), EventWriter contract, JournalWriter contract
 |  +-- species/              // SpeciesRef + SpeciesSprites — domain-boundary types for the SpeciesRepository contract (landed m0.11, m0.12)
+|  +-- version/              // VersionRef (D5)
+|  +-- dex/                  // DexEntry (D5)
+|  +-- location/             // LocationRef (D5)
 +-- data/
+   +-- Cache.kt              // shared Cache<T, K> + Path.readFileIfItExists / Path.saveToFile (D5)
    +-- db/                   // Room entities, DAOs, AppDatabase, JournalWriter impl
-   +-- species/              // SpeciesRepositoryImpl (sole implementor of the domain SpeciesRepository), file cache store
-   +-- reference/            // fetch+cache reference loaders (PokeAPI → disk cache → per-region in-memory)
+   +-- species/              // SpeciesRepository, SpeciesRepositoryImpl, SpeciesCache (D4/D5)
+   +-- version/              // VersionRepository, VersionRepositoryImpl, VersionCache (D5)
+   +-- dex/                  // DexRepository, DexRepositoryImpl, DexCache (D5)
+   +-- location/             // LocationRepository, LocationRepositoryImpl, LocationCache (D5)
++-- network/
+   +-- NetworkStatus.kt      // Loading / Success<T> / Failure (D5)
 +-- ui/
    +-- theme/                // (exists)
    +-- shell/                // Nav3 back stack, routes, entryProvider, scene strategies, scaffold
@@ -155,22 +166,50 @@ Dependency direction `ui → domain ← data`; domain has **zero** `android.*`/`
 
 Spec §2.1 says reference data is *not* in the relational DB; §2.6 Option A allows "a dedicated cache table **or file store**." **Decision: file store** — keeps the frozen schema at exactly 7 tables (no cache-eviction semantics entangled in the gate), and the cache is cache-shaped (keyed files), not record-shaped.
 
-- Store: one JSON file per species under `noBackupFilesDir/species_cache/` (path per `speciesId`), curated kotlinx-serialized record `SpeciesRef { speciesId: Int, name: String, sprites: SpeciesSprites, cachedAt: Long }` — `sprites` is the typed `@Serializable SpeciesSprites { front: String? = null, back: String? = null }` (both in `domain/species/SpeciesRef.kt`): `front` = the API's `frontDefault`, `back` = `backDefault`, `null` = no image for that orientation — the few sprite URLs the UI will draw, no bitmaps, never the whole pokekotlin sprites model (RC-3 immunity to `-pre` model churn).
+- Store: one JSON file per species under `noBackupFilesDir/species_cache/` (file `species-<speciesId>.json` via the shared `Cache` interface, D5), curated kotlinx-serialized record `SpeciesRef { speciesId: Int, name: String, sprites: SpeciesSprites, cachedAt: Long }` — `sprites` is the typed `@Serializable SpeciesSprites { front: String? = null, back: String? = null }` (both in `domain/species/SpeciesRef.kt`): `front` = the API's `frontDefault`, `back` = `backDefault`, `null` = no image for that orientation — the few sprite URLs the UI will draw, no bitmaps, never the whole pokekotlin sprites model (RC-3 immunity to `-pre` model churn).
 - Lookup order (binding): **cache file → live `PokeApi` → degraded**. Success on the live path writes the cache file back.
-- Degradation (never a crash): missing sprite URL → placeholder; cache read failure → fall through to live; live unreachable → capture still succeeds via the cached Gen-1 dex list (id + manual name entry when the cache is cold), and every `Capture` row's `speciesName` snapshot keeps existing data readable offline.
-- Isolation (RC-3): only `data/species/SpeciesRepositoryImpl` imports `co.pokeapi.pokekotlin`; it is the sole implementor of the domain `SpeciesRepository` interface, its live seam is an injected `PokeApi` (production binding: `PokeApi.Default`, lands with the Koin wiring in m0.13), and the PokeApi→`SpeciesRef` mapping is private inside the impl; pokekotlin `PokeApi`/`PokemonVariety` types never cross the boundary. `SpeciesRef` uses the canonical National Dex id — same identity space as the (cached) Gen-1 dex list and `Capture.speciesId` (no mapping table, ever).
+- Degradation (never a crash): missing sprite URL → placeholder; cache read failure → fall through to live; live unreachable → capture still succeeds via the cached dex entries (D5 dex family; id + manual name entry when the cache is cold), and every `Capture` row's `speciesName` snapshot keeps existing data readable offline.
+- Isolation (RC-3): only the data-layer repo impls (`data/<family>/*RepositoryImpl`) import `co.pokeapi.pokekotlin`; `SpeciesRepositoryImpl` is the sole implementor of the `SpeciesRepository` contract, its live seam is an injected `PokeApi` (production binding: `PokeApi.Default`, lands with the Koin wiring in m0.13), and the PokeApi→`SpeciesRef` mapping is private inside the impl; pokekotlin `PokeApi`/`PokemonVariety` types never cross the boundary. `SpeciesRef` uses the canonical National Dex id — same identity space as the (cached) dex entries and `Capture.speciesId` (no mapping table, ever).
 - No sprite *display* in M0 (URLs only). Staged for M1 (landed m0.12): the app-wide Coil 3 `ImageLoader` via `SingletonImageLoader.Factory` in `NuzlinkApp` and the `INTERNET` permission.
 
-### D5 — Reference data: API-sourced from PokeAPI, cached to disk (pivot: bundling dropped)
+### D5 — Reference data: four endpoint families (species, version, dex, location) — API-sourced, disk-cached (pivot: bundling dropped)
 
-PokeAPI is the **sole authority** for both references; nothing is bundled or authored in the app. Both references are fetched at runtime and cached to disk as derived, re-fetchable data.
+PokeAPI is the **sole authority** for all reference data; nothing is bundled or authored in the app. Four **endpoint families** each own a domain record, a repository contract, and a file cache, co-located per family under `data/<family>/`, cached to disk as derived, re-fetchable data under `noBackupFilesDir`. Scope widened from "Gen-1-only reference fetch" to generation-agnostic families: selection is keyed by **version** (VersionGroup is derived from Version), so the same families serve any generation.
 
-- **Species reference (Kanto in M0):** the Gen-1 dex — National Dex id + name — fetched from `GET /generation/1/pokemon-dex`. Canonical National Dex id space: ids == `Capture.speciesId`, no mapping table ever. Cached to disk.
-- **Location reference (Kanto in M0):** the Kanto location **name set** — PokeAPI `GET /location` entries filtered to `region == kanto` with a `generation-i` game_index. **Names only** — no `order`, no `kind`, no `next`: all walkthrough curation is dropped with the bundled files. Cached to disk.
-- **Caching tier:** both are re-fetchable derived data → `noBackupFilesDir` (same tier as the species-DETAIL cache `SpeciesCache`, D4/m0.12). **Eager fetch at startup** warms the cache. Accepted trade: cold start (no cache + no network) ⇒ empty reference data / empty autocomplete — never a crash.
-- **Loaders** (`data/reference/`): fetch via the injected `PokeApi` on cache miss (and at startup), parse with kotlinx-serialization, cache to disk, serve in-memory. No format-version envelope, no unknown-major rejection — that mechanism existed only to serve bundling and is gone. **One instance per region** for process lifetime (per-region Koin `single` in `referenceModule` — a fetch+cache loader, eager, not lazy); adding a region = that region's fetch parameters + one `single`, no loader code change.
-- **Kanto content in M0:** fetch the Gen-1 dex (151) + the Kanto location set from PokeAPI. **Not data authoring** — there is no authored list to review; the content is whatever PokeAPI serves for the Gen-1 Kanto scope.
-- **Distinct from the species-DETAIL cache (D4):** this species **list** (flat id + name) is separate from `SpeciesCache`/`SpeciesRef` (per-species sprites/fields, m0.12); same for locations (a name set, not per-entity detail). Both tiers sit in `noBackupFilesDir` but are independent stores: the list powers identity/autocomplete, the detail cache powers sprite/field resolution.
+**Family table (the contract):**
+
+| Family | Domain record (`domain/<family>/`) | Contract (`data/<family>/<Family>Repository.kt`) | Cache (`data/<family>/<Family>Cache.kt`) | Cache file(s) |
+|---|---|---|---|---|
+| species | `SpeciesRef(pokemonId, speciesId, name, sprites, cachedAt)` (unchanged) | `streamSpecies(speciesId: Int): Flow<NetworkStatus<SpeciesRef>>` | `Cache<SpeciesRef, SpeciesCache.Key(speciesId: Int)>` | `species_cache/species-<speciesId>.json` (keyed) |
+| version | `VersionRef(id: Int, name: String, versionGroupId: Int)` | `streamVersions(): Flow<NetworkStatus<List<VersionRef>>>` | `Cache<List<VersionRef>, VersionCache.Key>` (no-key marker) | `version_cache/versions.json` (single file — list endpoint) |
+| dex | `DexEntry(pokedexId: Int, dexNumber: Int, speciesId: Int)` | `streamDexEntriesByVersion(versionId: Int): Flow<NetworkStatus<List<DexEntry>>>` | `Cache<List<DexEntry>, DexCache.Key(pokedexId: Int)>` | `dex_cache/dex-<pokedexId>.json` (keyed per pokedex) |
+| location | `LocationRef(id: Int, name: String)` (unchanged) | `streamAllLocationsByVersion(versionId: Int)` / `streamLocation(versionId: Int, locationId: Int): Flow<NetworkStatus<…>>` | `Cache<LocationRef, LocationCache.Key(locationId: Int)>` | `location_cache/location-<locationId>.json` (keyed) |
+
+All domain records are `@Serializable` data classes. All repository interfaces are **bare** (minimal doc; live in `data/<family>/`, NOT `domain/`) and **never throw**: impls are built as `flow { emit(NetworkStatus.Loading); …; emit(NetworkStatus.Success(v)) }.flowOn(dispatcher).catch { emit(NetworkStatus.Failure(it)) }` with constructor `(cache, pokeApi: PokeApi, @IoDispatcher dispatcher: CoroutineDispatcher)`. Cache write-back happens only on live success — never a tombstone. Caches implement the shared `Cache<T, K : Cache.Key<T>>` interface (`data/Cache.kt`) — `load` via `key.file().readFileIfItExists { json.decodeFromString… }` (missing/corrupt file ⇒ plain miss; keyed caches also reject a record whose record id ≠ key id — plain miss, never an error), `save` via `key.file().saveToFile(text, baseDir, familyPrefix)` (atomic temp+move in the same dir). **List endpoint → single file; detail endpoint → keyed files.** Cache impls are constructed `(baseDir: Path, json: Json)` — the shared `Json` single from `serializationModule`; never construct a new `Json`. No TTL, no eviction (immutable API canon).
+
+**Display-name rule:** the version and location families' `*Ref.name` is the **English display name** — `names.firstOrNull { it.language.name == "en" }?.name`, slug (handle `name`) fallback (any future family that needs a display name follows the same rule). List endpoints carry slugs only, so wherever a display name is needed the family fetches the detail endpoint that carries `names[]` (versions use `getVersion`; locations use `getLocation`). Species is the exception: `SpeciesRef.name` remains the API name **verbatim** (m0.12 behavior, kept verbatim by the ratified task 6.1 migration — no display-name resolution in M0), because `PokemonVariety` has no `names[]` field; the endpoint that DOES carry a species display name is `getPokemonSpecies` (`/pokemon-species`), out of M0 scope.
+
+**Resolution chains** (pokekotlin `PokeApi.Default`, pinned `3.0.0-pre4` in libs.versions.toml — do NOT bump):
+- **version:** `streamVersions` = `cache[Key] ?:` paginate `getVersionList(0, 20)` (advance offset; until `next == null`, also stop if a page returns zero results) → bounded `getVersion(id)` per handle → `VersionRef(id, name = names[en] ?: slug, versionGroupId = versionGroup.id)` → save list → `Success`. Cold cost ≈ 3 list pages + ~53 detail calls, one-time (list file cached forever) — accepted. No `streamVersion(id)` — the list file is the source (YAGNI).
+- **dex:** `streamDexEntriesByVersion(versionId)` = `getVersion(versionId).versionGroup.get()` → for each `group.pokedexes` handle (bounded; usually 1, later-generation groups may reference several — handle N): `cache[Key(dexId)] ?:` `getPokedex(dexId).pokemonEntries.map { DexEntry(dexId, it.entryNumber, it.pokemonSpecies.id) }.also { cache[Key(dexId)] = it }` → combine in pokedex-handle order, then entry order. `group.pokedexes` is authoritative (no client-side filtering; there is no generation-dex endpoint and the National dex is NOT version-group-referenced). `dexNumber` = the pokedex-local `entryNumber` — the API has no National-dex number; provenance rides in `pokedexId`. M1 decides which dex governs capture validity.
+- **location:** `streamAllLocationsByVersion(versionId)` = `getVersion(versionId).versionGroup.get()` → bounded region handles → bounded location handles → keep locations with `gameIndices.any { it.generation.id == versionGroup.generation.id }` → map each survivor to `LocationRef` **via the keyed cache (read-through**: `cache[Key] ?: location.toLocationRef().also { cache[Key] = it }`**)**. `streamLocation(versionId, locationId)` = keyed-cache lookup first, else `getLocation(locationId).toLocationRef()` (the `versionId` parameter is unused in the body — API symmetry).
+- **species:** `streamSpecies(speciesId)` = `cache[Key] ?:` `getPokemonVariety(speciesId).toSpeciesRef()` (National-dex id addressing; mapping unchanged from m0.12 — name verbatim, `SpeciesSprites(front = frontDefault, back = backDefault)`, `cachedAt` = now, `require(id > 0)`) write-back → `Success`. Network/404/parse failure ⇒ `Failure` (the old `null` semantics surface through the contract).
+
+**Cache file layout** (all under `noBackupFilesDir`): `species_cache/species-<speciesId>.json`, `version_cache/versions.json`, `dex_cache/dex-<pokedexId>.json`, `location_cache/location-<locationId>.json`. The pre-migration `species_cache/<speciesId>.json` files become orphans — harmless; the one-time refetch re-primes the keyed files. No cleanup code.
+
+**Fan-out cap:** every parallel `async` fan-out is bounded by a **`kotlinx.coroutines.sync.Semaphore(8)`** created per flow collection (one instance shared by the region AND location fan-outs inside `streamAllLocationsByVersion`; one each in the version and dex flows). Unbounded `async`/`awaitAll` is not allowed.
+
+**Load timing:** the **version list is warmed at app startup** (a one-shot collector of `streamVersions` owned by the app bootstrap; mechanism is the implementor's minimum that passes the detekt-koin gates). **Dex + locations are resolved on version selection.** Species is resolved on capture (unchanged). Cold start without network ⇒ empty reference data / `Failure` on in-flight collectors — never a crash.
+
+**Decisions recorded (2026-10-29, user-ratified):**
+- **Location list-caching = read-through.** `streamAllLocationsByVersion` builds each `LocationRef` through the per-location keyed cache; there is **no second (list) cache file**. Repeat `streamLocation` selections are free (keyed files). The all-stream still resolves the version→group→regions→locations chain from the API — membership is not derivable from cache (keyed records carry no generation data).
+- **Fan-out cap = `Semaphore(8)`**, per collection, at the `async` sites (see above).
+- **No `GenerationRef`.** The version family is `VersionRef` only; game selection is keyed by **version** (VersionGroup derived from Version; some data filters more easily by version).
+- **Species migrates** to the new contract: `suspend getSpecies(speciesId): SpeciesRef?` is replaced by `fun streamSpecies(speciesId: Int): Flow<NetworkStatus<SpeciesRef>>` — same lookup order (cache → live → degrade), failure surfaces as `Failure` instead of `null`, stale KDoc stripped (match `LocationRepository`: bare interface, minimal doc).
+
+**DI (one `dataModule`):** `di/DataModule.kt` (replacing `SpeciesModule.kt`) binds — `single` — every family's repository (bound to impl), impl, and cache, plus the four base directories (`noBackupFilesDir/{species_cache,version_cache,dex_cache,location_cache}`); `includes(apiModule, serializationModule, dispatcherModule)`. The `PokeApi` single stays in `apiModule`; `databaseModule`/`navigationModule` untouched. `NuzlinkApp`'s bootstrap list swaps `speciesModule` → `dataModule`.
+
+**Test strategy (ALL JVM Kotest `StringSpec` in `src/test`, mockk `PokeApi`; no Room; no instrumented tests):** per family — a **cache spec** (save/get round-trip, missing-file miss, corrupt-file miss, key-mismatch miss where keyed) and a **repository spec** (cache hit ⇒ `Success` without touching the network; miss ⇒ fetch + write-back + `Success`; fetch throws ⇒ `Failure` emitted, not thrown). Mapping pinned against recorded live responses (version 1 ⇒ `VersionRef(1, "Red", 1)`; pokedex 2 ⇒ 151 entries, first `entryNumber 1`, last `151`). Handles are mockk'd (internal constructors); public model data classes are constructed directly; `PokeApi` member-extension `handle.get()` calls are stubbed via mockk. The existing species specs are migrated to the new contract.
 
 ### D6 — Nav3 shell: one file owns navigation (RC-2 bound)
 
@@ -223,7 +262,7 @@ Domain contract in `domain/event/`:
 - **[RC-5 detekt lock-in]** → D2/D3/D9 decisions made now, explicitly.
 - **[RC-6 two write paths, one transaction]** → `JournalWriter` choke point + on-device invariant suite (D8/D7); raw event DAO access is a review-enforced convention (no `internal` visibility, m0.8).
 - **[RC-7 test harness mismatch]** → dead test deleted; Kotest-only idiom for JVM specs; on-device JUnit4 suite for all database behavior (D7).
-- **[RC-8 reference-cache staleness]** (formerly bundled-data versioning — superseded with bundling, D5) → reference data is re-fetchable derived data in `noBackupFilesDir`, re-fetched at startup (eager) and on cache miss; staleness is bounded by fetch cadence, and every `Capture` row keeps its name snapshot, so a stale cache degrades autocomplete only — it can never corrupt journal data.
+- **[RC-8 reference-cache staleness]** (formerly bundled-data versioning — superseded with bundling, D5) → reference data is re-fetchable derived data in `noBackupFilesDir`, re-fetched at startup (version list, D5) and on cache miss; staleness is bounded by fetch cadence, and every `Capture` row keeps its name snapshot, so a stale cache degrades autocomplete only — it can never corrupt journal data.
 - **[JVM driver choice]** → resolved at m0.7: no JVM driver — Room tests run on-device (`BundledSQLiteDriver`); the JVM `sqlite-bundled` path is the Room KMP route and is rejected (D7).
 - **[File cache vs cache-table fork]** → file store chosen (D4) to keep the frozen schema at exactly 7 tables; trade-off: cache has no transactional coupling with the journal (acceptable — cache is best-effort by design and lookup degrades, never crashes).
 - **[`order` keyword risk]** → build-time KSP check (D1.1); rename only surfaces if the build forces it, and would be flagged before schema freeze is declared.
@@ -239,5 +278,5 @@ Domain contract in `domain/event/`:
 
 - **`Event.correctsEventId` index**: not in the frozen index set; M3's original→correction adjacency query may want it. Additive-only in v2 — left out of v1 to keep the gate exactly as reviewed. (Flagged for Oracle.)
 - **Exact seed payload field names** for the four seed event types beyond the `"v"` + entity-ref convention — M2/M3 will document per-type shapes; M0 only needs the mechanism + one round-tripped example.
-- **Kanto location list completeness bar**: resolved by the API-sourced design (D5) — the location set is exactly what PokeAPI returns for the Kanto Gen-1 filter; no authoring bar remains.
+- **Location set completeness bar**: resolved under the four-family design (D5) — the location set for a version is exactly the locations that version's region references (generation-filtered); no authoring bar remains.
 - **`ExampleInstrumentedTest` fate**: resolved — replaced in M0 (task 7.2) by the shell smoke test + schema assertion, since the shell lands in the same milestone.
