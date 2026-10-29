@@ -1,9 +1,12 @@
 package com.kronos.nuzlink.data.species
 
 import co.pokeapi.pokekotlin.PokeApi
+import co.pokeapi.pokekotlin.PokeApi.Default.get
 import co.pokeapi.pokekotlin.model.PokemonVariety
+import com.kronos.nuzlink.di.IoDispatcher
 import com.kronos.nuzlink.domain.species.SpeciesRef
 import com.kronos.nuzlink.domain.species.SpeciesSprites
+import kotlinx.coroutines.CoroutineDispatcher
 
 /**
  * Caching [SpeciesRepository] (design D4) and the sole implementor of the domain interface — also the ONLY file in `app/src/main` importing
@@ -33,6 +36,7 @@ import com.kronos.nuzlink.domain.species.SpeciesSprites
 class SpeciesRepositoryImpl(
   private val cache: SpeciesCache,
   private val pokeApi: PokeApi,
+  @IoDispatcher private val dispatcher: CoroutineDispatcher,
 ) : SpeciesRepository {
 
   override suspend fun getSpecies(speciesId: Int): SpeciesRef? =
@@ -44,7 +48,8 @@ class SpeciesRepositoryImpl(
     // PokeAPI addresses /pokemon/{id} by canonical National Dex number — a non-positive id is a corrupt response, not a species.
     require(id > 0) { "pokemon id must be positive, was $id" }
     return SpeciesRef(
-      speciesId = id,
+      pokemonId = id,
+      speciesId = species.id,
       name = name,
       sprites = SpeciesSprites(front = sprites.frontDefault, back = sprites.backDefault),
       cachedAt = System.currentTimeMillis(),

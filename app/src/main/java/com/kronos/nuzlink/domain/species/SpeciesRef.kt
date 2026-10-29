@@ -12,6 +12,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class SpeciesRef(
+  val pokemonId: Int,
   val speciesId: Int,
   val name: String,
   val sprites: SpeciesSprites,
