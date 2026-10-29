@@ -3,7 +3,6 @@ package com.kronos.nuzlink.data.species
 import co.pokeapi.pokekotlin.PokeApi
 import co.pokeapi.pokekotlin.model.PokemonVariety
 import com.kronos.nuzlink.domain.species.SpeciesRef
-import com.kronos.nuzlink.domain.species.SpeciesRepository
 import com.kronos.nuzlink.domain.species.SpeciesSprites
 
 /**

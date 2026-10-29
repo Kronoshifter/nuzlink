@@ -1,7 +1,9 @@
-package com.kronos.nuzlink.domain.species
+package com.kronos.nuzlink.data.species
+
+import com.kronos.nuzlink.domain.species.SpeciesRef
 
 /**
- * Read-only lookup for the curated [SpeciesRef] record the UI and journal need for one species (design D4).
+ * Read-only lookup for the curated [com.kronos.nuzlink.domain.species.SpeciesRef] record the UI and journal need for one species (design D4).
  *
  * Implementations resolve in cache → live → degraded order: a warm file-cache hit is returned without touching the network; a miss falls
  * through to the live provider, whose success is written back to the cache.

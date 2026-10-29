@@ -3,8 +3,8 @@ package com.kronos.nuzlink.di
 import android.content.Context
 import co.pokeapi.pokekotlin.PokeApi
 import com.kronos.nuzlink.data.species.SpeciesCache
+import com.kronos.nuzlink.data.species.SpeciesRepository
 import com.kronos.nuzlink.data.species.SpeciesRepositoryImpl
-import com.kronos.nuzlink.domain.species.SpeciesRepository
 import kotlinx.serialization.json.Json
 import org.koin.dsl.bind
 import org.koin.dsl.module
@@ -17,8 +17,7 @@ import org.koin.plugin.module.dsl.single
  * sole implementation so features inject the domain contract.
  */
 val speciesModule = module {
-  includes(serializationModule)
-  single<PokeApi> { PokeApi.Default }
+  includes(apiModule, serializationModule)
   single { create(::createSpeciesCache) }
   single<SpeciesRepositoryImpl>() bind SpeciesRepository::class
 }

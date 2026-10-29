@@ -2,8 +2,8 @@ package com.kronos.nuzlink.di
 
 import co.pokeapi.pokekotlin.PokeApi
 import com.kronos.nuzlink.data.species.SpeciesCache
+import com.kronos.nuzlink.data.species.SpeciesRepository
 import com.kronos.nuzlink.data.species.SpeciesRepositoryImpl
-import com.kronos.nuzlink.domain.species.SpeciesRepository
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf

@@ -48,6 +48,7 @@ nav3-material3-adaptive = { group = "androidx.compose.material3.adaptive", name 
 
 # Koin
 koin-bom = { group = "io.insert-koin", name = "koin-bom", version.ref = "koin" }
+koin-annotations = { group = "io.insert-koin", name = "koin-annotations" }
 koin-androidx-compose = { group = "io.insert-koin", name = "koin-androidx-compose" }
 koin-androidx-compose-navigation = { group = "io.insert-koin", name = "koin-androidx-compose-navigation" }
 
@@ -96,7 +97,7 @@ ktfmt = { id = "com.ncorti.ktfmt.gradle", version.ref = "ktfmt" }
 [bundles]
 compose = ["compose-ui", "compose-ui-graphics", "compose-ui-tooling-preview", "compose-material3"]
 nav3 = ["nav3-runtime", "nav3-ui", "nav3-lifecycle-viewmodel", "nav3-material3-adaptive"]
-koin = ["koin-androidx-compose", "koin-androidx-compose-navigation"]
+koin = ["koin-annotations", "koin-androidx-compose", "koin-androidx-compose-navigation"]
 coil = ["coil-compose", "coil-okhttp"]
 room3 = ["androidx-room3-runtime", "sqlite-android", "sqlite-android-async"]
 kotest = ["kotest-runner", "kotest-assertions", "kotest-property"]

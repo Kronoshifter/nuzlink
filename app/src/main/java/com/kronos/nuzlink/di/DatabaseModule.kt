@@ -13,6 +13,7 @@ import com.kronos.nuzlink.data.db.dao.PlaythroughDao
 import com.kronos.nuzlink.data.db.dao.RouteSlotDao
 import com.kronos.nuzlink.data.db.dao.RuleDao
 import com.kronos.nuzlink.domain.event.JournalWriter
+import kotlinx.coroutines.CoroutineDispatcher
 import org.koin.dsl.bind
 import org.koin.dsl.module
 import org.koin.dsl.onClose
@@ -40,12 +41,15 @@ val databaseModule =
 
 private const val NUZLINK_DB_NAME = "nuzlink.db"
 
-private fun createDatabase(context: Context, dispatchers: DispatcherProvider) =
+private fun createDatabase(
+  context: Context,
+  @IoDispatcher dispatcher: CoroutineDispatcher,
+) =
   Room.databaseBuilder<AppDatabase>(
       context = context,
       name = NUZLINK_DB_NAME,
     )
-    .setQueryCoroutineContext(dispatchers.io)
+    .setQueryCoroutineContext(dispatcher)
     .setDriver(AndroidSQLiteDriver())
     .build()
 
