@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the app's reference data as four endpoint families — **species, version, dex, location** — each an API-sourced, disk-cached, generation-agnostic family: a `domain/<family>` record, a never-throw `Flow<NetworkStatus<T>>` repository contract in `data/<family>/`, and a file cache under `noBackupFilesDir/<family>_cache` via the shared `Cache<T, K>` interface. Nothing is bundled or authored; PokeAPI is the sole authority. (Supersedes the bundled-asset and Gen-1-only reference designs.)
+Defines the app's reference data as four endpoint families — **pokemon, version, dex, location** — each an API-sourced, disk-cached, generation-agnostic family: a `domain/<family>` record, a never-throw `Flow<NetworkStatus<T>>` repository contract in `data/<family>/`, and a file cache under `noBackupFilesDir/<family>_cache` via the shared `Cache<T, K>` interface. Nothing is bundled or authored; PokeAPI is the sole authority. (Supersedes the bundled-asset and Gen-1-only reference designs.)
 
 ## ADDED Requirements
 
@@ -21,16 +21,16 @@ Each family's cache SHALL implement the shared `Cache<T, K : Cache.Key<T>>` inte
 - **WHEN** a keyed cache loads a record whose id differs from the key id
 - **THEN** the load returns a miss (never an error)
 
-### Requirement: Species family migrates to the Flow/NetworkStatus/Cache contract
-The species family SHALL consist of the unchanged domain record `SpeciesRef(pokemonId, speciesId, name, sprites, cachedAt)`, the contract `SpeciesRepository.streamSpecies(speciesId: Int): Flow<NetworkStatus<SpeciesRef>>` (replacing the suspend `getSpecies`), a keyed cache `SpeciesCache : Cache<SpeciesRef, SpeciesCache.Key(speciesId: Int)>` (`species_cache/species-<speciesId>.json`), and a never-throwing impl with cache → live (`getPokemonVariety`) → degraded lookup order and write-back on live success only. The `speciesId > 0 → null` record guard in the cache load is preserved. Network/404/parse failures SHALL surface as `Failure` (the old `null` semantics surface through the contract).
+### Requirement: Pokemon family migrates to the Flow/NetworkStatus/Cache contract
+The pokemon family SHALL consist of the domain record `PokemonRef(pokemonId, speciesId, name, sprites, cachedAt)`, the contract `PokemonRepository.streamPokemon(pokemonId: Int): Flow<NetworkStatus<PokemonRef>>` (replacing the suspend `getSpecies`), a keyed cache `PokemonCache : Cache<PokemonRef, PokemonCache.Key(pokemonId: Int)>` (`pokemon_cache/pokemon-<pokemonId>.json`), and a never-throwing impl with cache → live (`getPokemonVariety`) → degraded lookup order and write-back on live success only. The `pokemonId > 0 → null` record guard in the cache load is preserved. Network/404/parse failures SHALL surface as `Failure` (the old `null` semantics surface through the contract).
 
 #### Scenario: Cache hit is free
-- **WHEN** `species_cache/species-<id>.json` exists
-- **THEN** `streamSpecies` emits `Success` without touching the network
+- **WHEN** `pokemon_cache/pokemon-<id>.json` exists
+- **THEN** `streamPokemon` emits `Success` without touching the network
 
 #### Scenario: Miss fetches and writes back
 - **WHEN** the cache is absent
-- **THEN** the impl fetches `getPokemonVariety(id)`, maps to `SpeciesRef`, writes the cache, and emits `Success`
+- **THEN** the impl fetches `getPokemonVariety(id)`, maps to `PokemonRef`, writes the cache, and emits `Success`
 
 #### Scenario: Failure is emitted, not thrown
 - **WHEN** the live fetch throws
@@ -70,7 +70,7 @@ The location family SHALL be `LocationRef(id, name)` (English display name, `nam
 - **THEN** the location is excluded from the all-list
 
 ### Requirement: Display names are English with slug fallback
-The version and location families' `*Ref.name` SHALL be the English display name: the first `names[]` entry with `language.name == "en"`, slug (handle `name`) fallback when absent (any future family needing a display name SHALL follow the same rule). List endpoints carry slugs only, so a family needing a display name SHALL fetch the detail endpoint that carries `names[]` (version: `getVersion`; location: `getLocation`). The species family SHALL keep `SpeciesRef.name` as the API name verbatim (m0.12 behavior; no display-name resolution in M0), because `PokemonVariety` has no `names[]` field; the endpoint that does carry a species display name is `getPokemonSpecies` (`/pokemon-species`), out of M0 scope.
+The version and location families' `*Ref.name` SHALL be the English display name: the first `names[]` entry with `language.name == "en"`, slug (handle `name`) fallback when absent (any future family needing a display name SHALL follow the same rule). List endpoints carry slugs only, so a family needing a display name SHALL fetch the detail endpoint that carries `names[]` (version: `getVersion`; location: `getLocation`). The pokemon family SHALL keep `PokemonRef.name` as the API name verbatim (m0.12 behavior; no display-name resolution in M0), because `PokemonVariety` has no `names[]` field; the endpoint that does carry a species display name is `getPokemonSpecies` (`/pokemon-species`), out of M0 scope.
 
 #### Scenario: Version display name
 - **WHEN** version 1 is mapped
@@ -84,14 +84,14 @@ Every parallel `async` fan-out (version detail pages, dex pokedex handles, locat
 - **THEN** at most 8 proceed concurrently; the rest await the semaphore
 
 ### Requirement: Load timing — versions at startup, dex/locations at selection
-The app SHALL warm the version list at startup (a one-shot collector of `streamVersions` owned by the app bootstrap). Dex entries and locations SHALL be resolved on version selection. Species SHALL be resolved at capture (unchanged). Cold start without network SHALL degrade to empty reference data / in-flight `Failure`, never a crash.
+The app SHALL warm the version list at startup (a one-shot collector of `streamVersions` owned by the app bootstrap). Dex entries and locations SHALL be resolved on version selection. Pokemon SHALL be resolved at capture (unchanged). Cold start without network SHALL degrade to empty reference data / in-flight `Failure`, never a crash.
 
 #### Scenario: Startup warms versions only
 - **WHEN** the app starts
 - **THEN** only `streamVersions` is collected; dex and location streams are not
 
 ### Requirement: One dataModule owns all four families
-`di/DataModule.kt` (replacing `SpeciesModule.kt`) SHALL bind `single` for every family's repository (bound to its impl), impl, and cache, and the four base directories `noBackupFilesDir/{species_cache,version_cache,dex_cache,location_cache}`, with `includes(apiModule, serializationModule, dispatcherModule)`; the `PokeApi` single SHALL stay in `apiModule`. `NuzlinkApp` SHALL bootstrap `modules(databaseModule, dataModule, navigationModule)`.
+`di/DataModule.kt` (replacing `PokemonModule.kt`) SHALL bind `single` for every family's repository (bound to its impl), impl, and cache, and the four base directories `noBackupFilesDir/{pokemon_cache,version_cache,dex_cache,location_cache}`, with `includes(apiModule, serializationModule, dispatcherModule)`; the `PokeApi` single SHALL stay in `apiModule`. `NuzlinkApp` SHALL bootstrap `modules(databaseModule, dataModule, navigationModule)`.
 
 #### Scenario: All four repositories resolve to the same singles
 - **WHEN** each family's repository is resolved twice from the Koin graph
