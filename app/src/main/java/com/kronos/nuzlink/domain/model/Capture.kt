@@ -5,7 +5,7 @@ data class Capture(
   val id: Long,
   val playthroughId: Long,
   val playerId: Long,
-  val speciesId: Int,
+  val pokemonId: Int,
   val speciesName: String,
   val level: Int,
   val location: String,

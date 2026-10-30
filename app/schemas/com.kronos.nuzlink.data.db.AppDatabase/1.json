@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "4b30fd87513cf4ff20441b17ced876cd",
+    "identityHash": "5ed0eb17860c5b3846716f8ef5a2ced1",
     "entities": [
       {
         "tableName": "playthrough",
@@ -127,7 +127,7 @@
       },
       {
         "tableName": "capture",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `playthroughId` INTEGER NOT NULL, `playerId` INTEGER NOT NULL, `speciesId` INTEGER NOT NULL, `speciesName` TEXT NOT NULL, `level` INTEGER NOT NULL, `location` TEXT NOT NULL, `status` TEXT NOT NULL, `deathReason` TEXT, `deathReasonDetail` TEXT, `recordedAt` INTEGER NOT NULL, FOREIGN KEY(`playthroughId`) REFERENCES `playthrough`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`playerId`) REFERENCES `player`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `playthroughId` INTEGER NOT NULL, `playerId` INTEGER NOT NULL, `pokemonId` INTEGER NOT NULL, `speciesName` TEXT NOT NULL, `level` INTEGER NOT NULL, `location` TEXT NOT NULL, `status` TEXT NOT NULL, `deathReason` TEXT, `deathReasonDetail` TEXT, `recordedAt` INTEGER NOT NULL, FOREIGN KEY(`playthroughId`) REFERENCES `playthrough`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`playerId`) REFERENCES `player`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -148,8 +148,8 @@
             "notNull": true
           },
           {
-            "fieldPath": "speciesId",
-            "columnName": "speciesId",
+            "fieldPath": "pokemonId",
+            "columnName": "pokemonId",
             "affinity": "INTEGER",
             "notNull": true
           },
@@ -212,14 +212,14 @@
             "createSql": "CREATE INDEX IF NOT EXISTS `index_capture_playthroughId_status` ON `${TABLE_NAME}` (`playthroughId`, `status`)"
           },
           {
-            "name": "index_capture_playerId_speciesId",
+            "name": "index_capture_playerId_pokemonId",
             "unique": false,
             "columnNames": [
               "playerId",
-              "speciesId"
+              "pokemonId"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_capture_playerId_speciesId` ON `${TABLE_NAME}` (`playerId`, `speciesId`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_capture_playerId_pokemonId` ON `${TABLE_NAME}` (`playerId`, `pokemonId`)"
           },
           {
             "name": "index_capture_location",
@@ -597,7 +597,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4b30fd87513cf4ff20441b17ced876cd')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5ed0eb17860c5b3846716f8ef5a2ced1')"
     ]
   }
 }

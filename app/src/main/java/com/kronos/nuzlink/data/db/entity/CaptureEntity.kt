@@ -31,7 +31,7 @@ import com.kronos.nuzlink.domain.model.DeathReason
   indices =
     [
       Index(value = ["playthroughId", "status"]),
-      Index(value = ["playerId", "speciesId"]),
+      Index(value = ["playerId", "pokemonId"]),
       Index(value = ["location"]),
     ],
 )
@@ -39,7 +39,7 @@ data class CaptureEntity(
   @PrimaryKey(autoGenerate = true) val id: Long,
   val playthroughId: Long,
   val playerId: Long,
-  val speciesId: Int,
+  val pokemonId: Int,
   val speciesName: String,
   val level: Int,
   val location: String,

@@ -81,7 +81,7 @@ class DaoRoundTripTest {
               id = 0,
               playthroughId = playthroughId,
               playerId = playerId,
-              speciesId = 4,
+              pokemonId = 4,
               speciesName = "Charmander",
               level = 5,
               location = "Route 1",
@@ -148,10 +148,10 @@ class DaoRoundTripTest {
       assertEquals(rules.single(), ruleDao.getByPlaythroughAndTemplate(playthroughId, "no-dupe-capture"))
 
       val capture = captureDao.getById(captureId)!!
-      assertEquals(4, capture.speciesId)
+      assertEquals(4, capture.pokemonId)
       assertEquals(CaptureStatus.ALIVE, capture.status)
       assertEquals(listOf(capture), captureDao.listByPlayer(playerId))
-      assertEquals(listOf(capture), captureDao.getByPlayerAndSpecies(playerId, 4))
+      assertEquals(listOf(capture), captureDao.getByPlayerAndPokemon(playerId, 4))
       assertEquals(listOf(capture), captureDao.listByLocation("Route 1"))
 
       val events = eventDao.listByPlaythrough(playthroughId)

@@ -80,7 +80,7 @@ class JournalWriterTest {
               id = 0,
               playthroughId = playthroughId,
               playerId = playerId,
-              speciesId = 4,
+              pokemonId = 4,
               speciesName = "Charmander",
               level = 5,
               location = "Route 1",

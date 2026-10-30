@@ -19,9 +19,9 @@ interface CaptureDao {
   @Query("SELECT * FROM capture WHERE playthroughId = :playthroughId AND status = :status ORDER BY recordedAt, id")
   suspend fun getByPlaythroughAndStatus(playthroughId: Long, status: CaptureStatus): List<CaptureEntity>
 
-  /** Dupe counting (design D1.3): how many times this player has seen this species. */
-  @Query("SELECT * FROM capture WHERE playerId = :playerId AND speciesId = :speciesId ORDER BY recordedAt, id")
-  suspend fun getByPlayerAndSpecies(playerId: Long, speciesId: Int): List<CaptureEntity>
+  /** Dupe counting (design D1.3): how many times this player has seen this pokemon. */
+  @Query("SELECT * FROM capture WHERE playerId = :playerId AND pokemonId = :pokemonId ORDER BY recordedAt, id")
+  suspend fun getByPlayerAndPokemon(playerId: Long, pokemonId: Int): List<CaptureEntity>
 
   @Query("SELECT * FROM capture WHERE playerId = :playerId ORDER BY recordedAt, id")
   suspend fun listByPlayer(playerId: Long): List<CaptureEntity>
