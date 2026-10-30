@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 class LocationRepositoryImpl(
   private val cache: LocationCache,
@@ -24,14 +26,23 @@ class LocationRepositoryImpl(
     emit(NetworkStatus.Loading)
 
     val versionGroup = pokeApi.getVersion(versionId).versionGroup.get()
-    val regions = coroutineScope { versionGroup.regions.map { regionHandle -> async { regionHandle.get() } }.awaitAll() }
+    val fanOutPermits = Semaphore(8)
+    val regions = coroutineScope {
+      versionGroup.regions.map { regionHandle -> async { fanOutPermits.withPermit { regionHandle.get() } } }.awaitAll()
+    }
 
     val locations =
       regions
-        .flatMap { region -> coroutineScope { region.locations.map { locationHandle -> async { locationHandle.get() } }.awaitAll() } }
+        .flatMap { region ->
+          coroutineScope {
+            region.locations.map { locationHandle -> async { fanOutPermits.withPermit { locationHandle.get() } } }.awaitAll()
+          }
+        }
         .filter { location -> location.gameIndices.any { it.generation.id == versionGroup.generation.id } }
 
-    val refs = locations.map { it.toLocationRef() }
+    val refs = locations.map { location ->
+      cache[LocationCache.Key(location.id)] ?: location.toLocationRef().also { ref -> cache[LocationCache.Key(location.id)] = ref }
+    }
 
     emit(NetworkStatus.Success(refs))
   }
