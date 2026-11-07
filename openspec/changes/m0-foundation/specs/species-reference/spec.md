@@ -7,18 +7,18 @@ Defines how the app resolves species identities for captures — cache-first, li
 ## ADDED Requirements
 
 ### Requirement: Species lookup is cache-first
-Species reference lookup SHALL check the local curated cache first, then a live provider, and only then degrade. Cache records SHALL store at minimum the canonical species id, a display name, sprite references, and a cache timestamp. Cache misses SHALL be written back on successful live resolution.
+Species reference data SHALL live in the Room `pokemon` table (`AppDatabase`, D5) as a **version-scoped bulk partition** — populated on version selection (Version → VersionGroup → Pokedexes → PokemonEntries → PokemonSpecies → PokemonVariety → `getPokemon`, source of name + front/back sprites) — not per-lookup. Lookups SHALL observe the partition reactively (`streamPokemonByVersion`); there is no synchronous read. A partition SHALL be re-fetched (cleared first) when empty, expired (24-hour TTL against the oldest row `timestamp`), or force-refreshed. The cache timestamp SHALL live only in the entity (`PokemonEntity.timestamp`) — the domain record carries none.
 
-#### Scenario: Cached species needs no network
-- **WHEN** a species is already in the cache
-- **THEN** its reference is returned without contacting the live provider
+#### Scenario: Partition warm needs no network
+- **WHEN** the run's version pokemon partition is populated and unexpired
+- **THEN** lookups are served from the observed table without contacting the live provider
 
-#### Scenario: Live result is cached for next time
-- **WHEN** a live resolution succeeds for an uncached species
-- **THEN** a cache record is written so the same lookup never needs the network again
+#### Scenario: Stale or empty partition re-fetchs
+- **WHEN** the partition is empty, expired (24h TTL), or a force refresh is requested
+- **THEN** it is cleared and repopulated via `saveAll` from the live provider, and a partition that fails to fetch degrades (empty/`Failure` emission), never crashes
 
 ### Requirement: First capture works offline
-When the network is unavailable, capturing SHALL still be possible using the canonical species id from the run's version's cached dex list (D5 dex family, PokeAPI-sourced, cached to `noBackupFilesDir`) and manual name entry, with no requirement on the live provider.
+When the network is unavailable, capturing SHALL still be possible using the canonical species id from the run's version's cached dex list (D5 dex family, PokeAPI-sourced, cached to the `dex` table in `AppDatabase`) and manual name entry, with no requirement on the live provider.
 
 #### Scenario: Offline capture at first launch
 - **WHEN** the cache is empty and the network is unreachable

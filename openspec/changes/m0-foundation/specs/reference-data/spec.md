@@ -2,103 +2,103 @@
 
 ## Purpose
 
-Defines the app's reference data as four endpoint families — **pokemon, version, dex, location** — each an API-sourced, disk-cached, generation-agnostic family: a `domain/<family>` record, a never-throw `Flow<NetworkStatus<T>>` repository contract in `data/<family>/`, and a file cache under `noBackupFilesDir/<family>_cache` via the shared `Cache<T, K>` interface. Nothing is bundled or authored; PokeAPI is the sole authority. (Supersedes the bundled-asset and Gen-1-only reference designs.)
+Defines the app's reference data as four endpoint families — **pokemon, version, dex, location** — each an API-sourced, Room-cached, generation-agnostic family: a `domain/<family>` record, a never-throw reactive `Flow<NetworkStatus<T>>` repository contract in `data/<family>/` (the two-member stream/sync pattern), and a Room table in `AppDatabase` (`data.db.cache`) via the shared `DatabaseCache<Domain, Entity, Key>` contract (24-hour TTL, observe-based reads). Nothing is bundled or authored; PokeAPI is the sole authority. (Supersedes the bundled-asset and Gen-1-only reference designs, and the earlier file-backed `Cache<T,K>` design.)
 
 ## ADDED Requirements
 
-### Requirement: Shared cache interface with degrade-to-miss load semantics
-Each family's cache SHALL implement the shared `Cache<T, K : Cache.Key<T>>` interface (`get`/`set` operators over suspend `load`/`save`; per-key `file()`), use the shared `Json` single from `serializationModule` (never constructing a new `Json`), and load with degrade-to-miss semantics: a missing file and a corrupt file SHALL be plain misses, never errors; keyed caches SHALL reject a record whose record id differs from the key id as a plain miss. Cache files SHALL be written atomically (temp+move in the same directory). No TTL, no eviction.
+### Requirement: Shared Room-backed cache contract with 24-hour TTL
+Each family's cache SHALL implement the shared `data/DatabaseCache.kt` interface `DatabaseCache<Domain, Entity, Key>` — `suspend save(key, item)`, `suspend saveAll(items)`, `stream(key): Flow<Domain>`, `streamAll(): Flow<List<Domain>>`, `suspend isEmpty()` / `suspend isNotEmpty() = !isEmpty()`, `suspend clear()`, and the mapping pair `Domain.toEntity(): Entity` / `Entity.toDomain(): Domain` — with **no synchronous `get(key)`**: reads are observe-based (`Flow`) only. Cache entities (`data.db.cache.entity`) SHALL be `@Entity` data classes with `@PrimaryKey` = the bare API id (Int), a `timestamp: Long` set on `toEntity()`, and — for version-scoped tables — `versionId` as an ordinary column (NOT part of the primary key). The exception is the `dex` table: a pokedex entry has no bare API id, so `DexEntity` uses the composite `@PrimaryKey` on `(pokedexId, dexNumber)` — the only API-unique key. Cache DAOs (`data.db.cache.dao`) SHALL provide `@Upsert` (single + list), `observe*(id): Flow<…>`, `observeAll*()`, `get*Count()`, `clearAll*()`, `getOldestTimestamp(): Long?`; version-scoped DAOs SHALL add `observe*ByVersion`, `get*CountByVersion`, `getOldestTimestampByVersion`, `clear*ByVersion`. The TTL SHALL be 24 hours (`DatabaseCache.CACHE_TIMEOUT_MILLIS`), checked per partition against the oldest row timestamp (`getOldestTimestamp()`); an empty, expired, or force-refreshed partition SHALL be cleared and re-fetched. No eviction applies to playthrough tables.
 
 #### Scenario: Round-trip
-- **WHEN** a value is saved under a key and then loaded
-- **THEN** the same value is returned
+- **WHEN** a value is saved (upsert) under a key
+- **THEN** the key's observe stream emits the same value
 
-#### Scenario: Corrupt file is a miss
-- **WHEN** a cache file cannot be parsed
-- **THEN** the load returns a miss and no exception escapes
+#### Scenario: Empty partition is a miss
+- **WHEN** a partition has no rows
+- **THEN** `isEmpty()` is true and the observe stream emits empty — a plain miss, never an error
 
-#### Scenario: Key mismatch is a miss
-- **WHEN** a keyed cache loads a record whose id differs from the key id
-- **THEN** the load returns a miss (never an error)
+#### Scenario: Expired partition is cleared and re-fetched
+- **WHEN** the oldest row timestamp is older than 24 hours, or a force refresh runs
+- **THEN** the partition is cleared and re-fetched from the provider
 
-### Requirement: Pokemon family migrates to the Flow/NetworkStatus/Cache contract
-The pokemon family SHALL consist of the domain record `PokemonRef(pokemonId, speciesId, name, sprites, cachedAt)`, the contract `PokemonRepository.streamPokemon(pokemonId: Int): Flow<NetworkStatus<PokemonRef>>` (replacing the suspend `getSpecies`), a keyed cache `PokemonCache : Cache<PokemonRef, PokemonCache.Key(pokemonId: Int)>` (`pokemon_cache/pokemon-<pokemonId>.json`), and a never-throwing impl with cache → live (`getPokemonVariety`) → degraded lookup order and write-back on live success only. The `pokemonId > 0 → null` record guard in the cache load is preserved. Network/404/parse failures SHALL surface as `Failure` (the old `null` semantics surface through the contract).
+### Requirement: Pokemon family is a version-scoped bulk Room cache
+The pokemon family SHALL be the domain record `PokemonRef(pokemonId, speciesId, name, sprites: PokemonSprites(front?, back?))` — the file-era `cachedAt` field is dropped; the timestamp lives only on the entity row — the contract `PokemonRepository` declaring both members (the two-member pattern): `streamPokemonByVersion(versionId: Int): Flow<NetworkStatus<List<PokemonRef>>>` + `suspend syncPokemonByVersion(versionId: Int, forceRefresh: Boolean)`, and the cache `PokemonCache : DatabaseCache<PokemonRef, PokemonEntity, Int>` on the version-scoped `pokemon` table (`@PrimaryKey pokemonId`, `versionId` ordinary column, `speciesId`, `name`, `front: String?`, `back: String?`, `timestamp: Long`). The impl SHALL mirror the Location family: `stream… = combine(cache.streamByVersion(versionId), syncState)` (a reactive `Flow<NetworkStatus<…>>`), and `sync…` = `isEmptyByVersion` / `isExpiredByVersion` → `clearByVersion` if stale → bounded fan-out fetch → `saveAll` → emit `Success` / `Failure` to `syncState`. The fetch chain, run on version selection, SHALL be Version → VersionGroup → Pokedexes → PokemonEntries → PokemonSpecies → PokemonVariety → Pokemon (source of `name` + `front`/`back` sprite URLs). The separate "pokemon detail" family (moves/abilities) is **deferred — NOT built in M0**.
 
-#### Scenario: Cache hit is free
-- **WHEN** `pokemon_cache/pokemon-<id>.json` exists
-- **THEN** `streamPokemon` emits `Success` without touching the network
+#### Scenario: Warm partition is offline
+- **WHEN** the version's `pokemon` partition has rows
+- **THEN** `streamPokemonByVersion` emits `Success` without touching the network
 
-#### Scenario: Miss fetches and writes back
-- **WHEN** the cache is absent
-- **THEN** the impl fetches `getPokemonVariety(id)`, maps to `PokemonRef`, writes the cache, and emits `Success`
+#### Scenario: Cold partition fetches and writes
+- **WHEN** the partition is empty, expired, or force-refreshed
+- **THEN** the impl walks the fetch chain, maps to `PokemonRef`, `saveAll`s the partition, and emits `Success`
 
-#### Scenario: Failure is emitted, not thrown
+#### Scenario: Failure degrades to the cached partition
 - **WHEN** the live fetch throws
-- **THEN** the flow emits `Failure` and completes
+- **THEN** `syncState` emits `Failure`, and a warm partition keeps serving `Success` (degrade to stale)
 
-### Requirement: Version family is a version-keyed list
-The version family SHALL be `VersionRef(id: Int, name: String, versionGroupId: Int)` (`@Serializable`; `name` = English display name, `names[en]` with slug fallback), with a single-list cache `VersionCache : Cache<List<VersionRef>, VersionCache.Key>` (`version_cache/versions.json`) and the contract `VersionRepository.streamVersions(): Flow<NetworkStatus<List<VersionRef>>>`. On a miss the impl SHALL paginate `getVersionList(0, 20)` until `next == null`, fetch each `getVersion(id)` under a bounded fan-out, and save the list. No per-version detail stream SHALL exist (the list file is the source; YAGNI). Game selection SHALL be keyed by **version** — there is no `GenerationRef`.
+### Requirement: Version family is a global Room cache
+The version family SHALL be `VersionRef(id: Int, name: String, versionGroupId: Int, generationId: Int)` (`@Serializable`; `name` = English display name, `names[en]` with slug fallback), the cache `VersionCache : DatabaseCache<VersionRef, VersionEntity, Int>` on the `version` table, and the contract `VersionRepository` with `streamVersions(): Flow<NetworkStatus<List<VersionRef>>>` and `suspend syncVersions(forceRefresh: Boolean)`. On a miss, expiry, or force refresh the impl SHALL paginate `getVersionList(0, 20)` until `next == null`, fetch each `getVersion(id)` under a bounded fan-out, and `saveAll`. No per-version detail stream SHALL exist (the partition is the source; YAGNI). Game selection SHALL be keyed by **version** — there is no `GenerationRef`.
 
 #### Scenario: Cold list is one-time
-- **WHEN** `versions.json` is absent
-- **THEN** the impl paginates the list endpoint, fetches all versions (bounded), saves the list, and emits `Success`
+- **WHEN** the `version` partition is empty
+- **THEN** the impl paginates the list endpoint, fetches all versions (bounded), `saveAll`s, and emits `Success`
 
 #### Scenario: Warm list is offline
-- **WHEN** `versions.json` is present
+- **WHEN** the `version` partition has rows
 - **THEN** `streamVersions` emits `Success` without touching the network
 
 ### Requirement: Dex family resolves version → group → pokedexes
-The dex family SHALL be `DexEntry(pokedexId: Int, dexNumber: Int, speciesId: Int)` (`@Serializable`; `dexNumber` = the pokedex-local `entryNumber`; provenance rides in `pokedexId`), with a per-pokedex cache `DexCache : Cache<List<DexEntry>, DexCache.Key(pokedexId: Int)>` (`dex_cache/dex-<pokedexId>.json`; mismatch guard: every entry's `pokedexId` equals the key) and the contract `DexRepository.streamDexEntriesByVersion(versionId: Int): Flow<NetworkStatus<List<DexEntry>>>`. The impl SHALL resolve `getVersion(versionId).versionGroup.get()` and, per `group.pokedexes` handle (bounded fan-out; a version group may reference several pokedexes — handle N), serve or fetch+write the per-pokedex list, combining in pokedex-handle order then entry order. `group.pokedexes` is authoritative — no client-side filtering.
+The dex family SHALL be `DexEntry(pokedexId: Int, dexNumber: Int, speciesId: Int)` (`@Serializable`; `dexNumber` = the pokedex-local `entryNumber`; provenance rides in `pokedexId`), the cache `DexCache : DatabaseCache<DexEntry, DexEntity, Int>` on the version-scoped `dex` table (one row per entry; `DexEntity` per the composite-`@PrimaryKey`(pokedexId, dexNumber) rule above, plus `versionId` ordinary column), and the contract `DexRepository` declaring both members: `streamDexEntriesByVersion(versionId: Int): Flow<NetworkStatus<List<DexEntry>>>` + `suspend syncDexEntriesByVersion(versionId: Int, forceRefresh: Boolean)` (the version-scoped two-member pattern). The impl SHALL resolve `getVersion(versionId).versionGroup.get()` and, per `group.pokedexes` handle (bounded fan-out; a version group may reference several pokedexes — handle N), serve or fetch+write the entries, combining in pokedex-handle order then entry order. `group.pokedexes` is authoritative — no client-side filtering.
 
-#### Scenario: Per-pokedex write-back
-- **WHEN** `streamDexEntriesByVersion` misses for a pokedex
-- **THEN** `getPokedex(id)` is fetched, entries mapped to `DexEntry(id, entryNumber, speciesId)`, `dex_cache/dex-<id>.json` is written, and the combined list is emitted as `Success`
+#### Scenario: Per-version write-back
+- **WHEN** the version's `dex` partition misses
+- **THEN** each pokedex is fetched, entries mapped to `DexEntry(pokedexId, entryNumber, speciesId)`, the partition is upserted, and the combined list is emitted as `Success`
 
 #### Scenario: Repeat is free
 - **WHEN** `streamDexEntriesByVersion` is called again for the same version
-- **THEN** each pokedex list is served from its file without touching the network
+- **THEN** the entries are served from the `dex` table without touching the network
 
-### Requirement: Location family is per-location keyed cache with read-through all-list
-The location family SHALL be `LocationRef(id, name)` (English display name, `names[en]` with slug fallback), with a keyed cache `LocationCache : Cache<LocationRef, LocationCache.Key(locationId: Int)>` (`location_cache/location-<locationId>.json`) and the contracts `streamAllLocationsByVersion(versionId: Int)` and `streamLocation(versionId: Int, locationId: Int)` (the `versionId` parameter is API symmetry; unused in the body). `streamAllLocationsByVersion` SHALL resolve version → group → regions → locations, keep locations whose `gameIndices` include the group's generation, and build each surviving `LocationRef` through the keyed cache (read-through: `cache[Key] ?: fetch.also { save }`); NO list-cache file SHALL exist for the all-list.
+### Requirement: Location family is a version-scoped bulk Room cache
+The location family SHALL be `LocationRef(id, versionId, name)` (English display name, `names[en]` with slug fallback), the cache `LocationCache : DatabaseCache<LocationRef, LocationEntity, Int>` on the version-scoped `location` table (`@PrimaryKey id`, `versionId` ordinary column), and the contract `LocationRepository.streamAllLocationsByVersion(versionId: Int): Flow<NetworkStatus<List<LocationRef>>>`. The impl SHALL mirror the two-member pattern: `streamAll… = combine(cache.streamByVersion(versionId), syncState)`, and the impl-public `syncLocationsByVersion(versionId, forceRefresh)` resolves version → group → regions → locations, keeps locations whose `gameIndices` include the group's generation, and `saveAll`s the surviving `LocationRef`s into the version partition. The file-era per-location `streamLocation` read-through member is retired — reads are observe-based off the partition.
 
 #### Scenario: Repeat selection is free
-- **WHEN** `streamAllLocationsByVersion(versionId)` has run once and `streamLocation(versionId, locationId)` is then requested
-- **THEN** the location is served from `location_cache/location-<locationId>.json` without touching the network
+- **WHEN** `streamAllLocationsByVersion(versionId)` has synced once
+- **THEN** the location stream is served from the `location` partition without touching the network
 
 #### Scenario: Generation filter
 - **WHEN** a location in the version's region has no `gameIndices` entry matching the version group's generation
-- **THEN** the location is excluded from the all-list
+- **THEN** the location is excluded from the partition
 
 ### Requirement: Display names are English with slug fallback
-The version and location families' `*Ref.name` SHALL be the English display name: the first `names[]` entry with `language.name == "en"`, slug (handle `name`) fallback when absent (any future family needing a display name SHALL follow the same rule). List endpoints carry slugs only, so a family needing a display name SHALL fetch the detail endpoint that carries `names[]` (version: `getVersion`; location: `getLocation`). The pokemon family SHALL keep `PokemonRef.name` as the API name verbatim (m0.12 behavior; no display-name resolution in M0), because `PokemonVariety` has no `names[]` field; the endpoint that does carry a species display name is `getPokemonSpecies` (`/pokemon-species`), out of M0 scope.
+The version and location families' `*Ref.name` SHALL be the English display name: the first `names[]` entry with `language.name == "en"`, slug (handle `name`) fallback when absent (any future family needing a display name SHALL follow the same rule). List endpoints carry slugs only, so a family needing a display name SHALL fetch the detail endpoint that carries `names[]` (version: `getVersion`; location: `getLocation`). The pokemon family SHALL keep `PokemonRef.name` as the API name verbatim from the `pokemon` endpoint (the `pokemon-species` endpoint is fetched in the chain for variety resolution, not for display name).
 
 #### Scenario: Version display name
 - **WHEN** version 1 is mapped
 - **THEN** the resulting `VersionRef.name` is `"Red"` (not the slug `"red"`)
 
 ### Requirement: Parallel fan-out is capped
-Every parallel `async` fan-out (version detail pages, dex pokedex handles, location region+location handles) SHALL be bounded by a `kotlinx.coroutines.sync.Semaphore(8)` created per flow collection. Unbounded fan-out is forbidden.
+Every parallel `async` fan-out (version detail pages, dex pokedex handles, location region+location handles, pokemon dex-entry/variety/pokemon handles) SHALL be bounded by a `kotlinx.coroutines.sync.Semaphore(8)` created per sync. Unbounded fan-out is forbidden.
 
 #### Scenario: Bounded concurrency
 - **WHEN** a fan-out would issue more than 8 concurrent fetches
 - **THEN** at most 8 proceed concurrently; the rest await the semaphore
 
-### Requirement: Load timing — versions at startup, dex/locations at selection
-The app SHALL warm the version list at startup (a one-shot collector of `streamVersions` owned by the app bootstrap). Dex entries and locations SHALL be resolved on version selection. Pokemon SHALL be resolved at capture (unchanged). Cold start without network SHALL degrade to empty reference data / in-flight `Failure`, never a crash.
+### Requirement: Load timing — versions at startup, bulk families at selection
+The app SHALL warm the version list at startup (a one-shot collector of `streamVersions` owned by the app bootstrap). Dex entries, locations, and the pokemon bulk partition SHALL be resolved on version selection (the file-era per-id capture-time fetch is retired — capture reads the cached partition). Cold start without network SHALL degrade to empty reference data / in-flight `Failure`, never a crash.
 
 #### Scenario: Startup warms versions only
 - **WHEN** the app starts
-- **THEN** only `streamVersions` is collected; dex and location streams are not
+- **THEN** only `streamVersions` is collected; dex, location, and pokemon streams are not
 
 ### Requirement: One dataModule owns all four families
-`di/DataModule.kt` (replacing `PokemonModule.kt`) SHALL bind `single` for every family's repository (bound to its impl), impl, and cache, and the four base directories `noBackupFilesDir/{pokemon_cache,version_cache,dex_cache,location_cache}`, with `includes(apiModule, serializationModule, dispatcherModule)`; the `PokeApi` single SHALL stay in `apiModule`. `NuzlinkApp` SHALL bootstrap `modules(databaseModule, dataModule, navigationModule)`.
+`di/DataModule.kt` (replacing `PokemonModule.kt`) SHALL bind `single` for every family's repository (bound to its impl), impl, and cache, constructed from `AppDatabase`'s DAO accessors (no `noBackupFilesDir` base directories), with `includes(apiModule, databaseModule, serializationModule, dispatcherModule)`; the `PokeApi` single SHALL stay in `apiModule`; the `serializationModule` shared `Json` single SHALL stay in the graph (provider DTO decoding) even though the caches no longer serialize JSON. `NuzlinkApp` SHALL bootstrap `modules(databaseModule, dataModule, navigationModule)`.
 
 #### Scenario: All four repositories resolve to the same singles
 - **WHEN** each family's repository is resolved twice from the Koin graph
 - **THEN** each pair is the same instance, of the impl type
 
-### Requirement: JVM Kotest test strategy
-All tests SHALL be JVM Kotest `StringSpec` in `src/test` with a mockk'd `PokeApi` (no Room; no instrumented tests). Per family: a cache spec (round-trip; missing-file miss; corrupt-file miss; key-mismatch miss where keyed) and a repository spec (cache hit → `Success` without network; miss → fetch+write-back+`Success`; fetch throws → `Failure` emitted, not thrown). Mapping SHALL be pinned against recorded live responses (version 1 ⇒ `VersionRef(1, "Red", 1)`; pokedex 2 ⇒ 151 entries, first `entryNumber 1`, last `151`). Handles (internal constructors) SHALL be mockk'd; public model data classes SHALL be constructed directly; `PokeApi` member-extension `handle.get()` calls SHALL be stubbed via mockk.
+### Requirement: Test strategy — JVM mockk for logic, on-device for DAO behavior
+JVM Kotest `StringSpec` in `src/test` SHALL cover the cache and repository logic with mockk'd DAOs/caches/`PokeApi` (no Room in the JVM source set). DAO behavior tests SHALL run on-device (`AppDatabaseRule` / `connectedDebugAndroidTest`) per project rule, because the caches are Room-backed. Per family: a cache spec (upsert round-trip; empty partition is a miss; TTL/expiry partition semantics; version-partition `*ByVersion` members) and a repository spec (warm partition → `Success` without network; cold → fetch + `saveAll` + `Success`; fetch throws → `Failure` emitted, not thrown; stale partition → clear + re-fetch). Mapping SHALL be pinned against recorded live responses (version 1 ⇒ `VersionRef(1, "Red", 1, 1)`; pokedex 2 ⇒ 151 entries, first `entryNumber 1`, last `151`). Handles (internal constructors) SHALL be mockk'd; public model data classes SHALL be constructed directly; `PokeApi` member-extension `handle.get()` calls SHALL be stubbed via mockk.
 
 #### Scenario: Failure is observed, not thrown
 - **WHEN** a mocked `PokeApi` fetch throws inside a repository spec
