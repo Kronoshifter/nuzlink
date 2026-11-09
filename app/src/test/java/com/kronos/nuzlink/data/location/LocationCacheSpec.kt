@@ -1,61 +1,120 @@
 package com.kronos.nuzlink.data.location
 
+import com.kronos.nuzlink.data.DatabaseCache
+import com.kronos.nuzlink.data.db.cache.dao.LocationDao
+import com.kronos.nuzlink.data.db.cache.entity.LocationEntity
 import com.kronos.nuzlink.domain.location.LocationRef
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
-import java.nio.file.Files
-import kotlin.io.path.createTempDirectory
-import kotlin.io.path.writeText
-import kotlinx.serialization.json.Json
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
 
 /**
- * Behavioral contract of [LocationCache] as a `Cache<LocationRef, LocationCache.Key>`: one JSON file per location under the base dir; every
- * read failure degrades to a plain miss — never a throw.
+ * JVM contract of [LocationCache] over a mockk'd [LocationDao]: upserts stamp a fresh `timestamp`, the version-partitioned observe flows
+ * map entities to domain refs, and the TTL checks read through the DAO's per-version count / oldest-timestamp queries. No Room database
+ * here — that leg is on-device.
  */
 class LocationCacheSpec :
   StringSpec({
-    val json = Json { ignoreUnknownKeys = true }
+    val dao = mockk<LocationDao>()
+    val cache = LocationCache(dao, Dispatchers.IO)
 
-    "save then load round-trips all fields at the documented file path" {
-      val baseDir = createTempDirectory("location-cache-test")
-      val store = LocationCache(baseDir, json)
-      val ref = LocationRef(id = 67, name = "Celadon City")
+    "save upserts an entity stamped with a fresh timestamp" {
+      val slot = slot<LocationEntity>()
+      coEvery { dao.upsertLocation(capture(slot)) } returns Unit
+      val before = System.currentTimeMillis()
 
-      store[LocationCache.Key(67)] = ref
+      runBlocking { cache.save(1, ref(67, 1, "Celadon City")) }
 
-      Files.isRegularFile(baseDir.resolve("location-67.json")) shouldBe true
-      store[LocationCache.Key(67)] shouldBe ref
+      val after = System.currentTimeMillis()
+      val entity = slot.captured
+      entity.id shouldBe 67
+      entity.versionId shouldBe 1
+      entity.name shouldBe "Celadon City"
+      (before <= entity.timestamp && entity.timestamp <= after) shouldBe true
     }
 
-    "load of a never-saved key is a miss" {
-      val store = LocationCache(createTempDirectory("location-cache-test"), json)
+    "saveAll upserts every ref in one batch" {
+      val slot = slot<List<LocationEntity>>()
+      coEvery { dao.upsertLocations(capture(slot)) } returns Unit
 
-      store[LocationCache.Key(99)] shouldBe null
+      runBlocking { cache.saveAll(listOf(ref(67, 1, "Celadon City"), ref(4, 1, "Vermilion City"))) }
+
+      slot.captured.map { it.id } shouldBe listOf(67, 4)
     }
 
-    "a corrupt cache file degrades to a miss without throwing" {
-      val baseDir = createTempDirectory("location-cache-test")
-      val store = LocationCache(baseDir, json)
-      store[LocationCache.Key(4)] = LocationRef(id = 4, name = "Vermilion City")
+    "stream maps the observed entity to its domain ref" {
+      every { dao.observeLocation(67) } returns flowOf(entity(67, 1, "Celadon City"))
 
-      baseDir.resolve("location-4.json").writeText("not-json{{{")
-
-      store[LocationCache.Key(4)] shouldBe null
+      runBlocking { cache.stream(67).toList() }.single() shouldBe ref(67, 1, "Celadon City")
     }
 
-    "a record whose id disagrees with the key is a miss" {
-      val baseDir = createTempDirectory("location-cache-test")
-      val store = LocationCache(baseDir, json)
+    "streamAll maps every observed entity in order" {
+      every { dao.observeAllLocations() } returns flowOf(listOf(entity(67, 1, "Celadon City"), entity(4, 1, "Vermilion City")))
 
-      baseDir.resolve("location-7.json").writeText("""{"id":9,"name":"Mewtwo"}""")
-
-      store[LocationCache.Key(7)] shouldBe null
+      runBlocking { cache.streamAll().first() }.map { it.id } shouldBe listOf(67, 4)
     }
 
-    "a non-positive key is a miss" {
-      val store = LocationCache(createTempDirectory("location-cache-test"), json)
+    "streamByVersion observes only the requested version's rows" {
+      every { dao.observeLocationsByVersion(1) } returns flowOf(listOf(entity(67, 1, "Celadon City")))
 
-      store[LocationCache.Key(0)] shouldBe null
-      store[LocationCache.Key(-1)] shouldBe null
+      runBlocking { cache.streamByVersion(1).first() } shouldBe listOf(ref(67, 1, "Celadon City"))
+    }
+
+    "isEmpty and isEmptyByVersion read the table and partition counts" {
+      coEvery { dao.getLocationCount() } returns 0
+      coEvery { dao.getLocationCountByVersion(1) } returns 2
+
+      runBlocking { cache.isEmpty() } shouldBe true
+      runBlocking { cache.isEmptyByVersion(1) } shouldBe false
+    }
+
+    "isExpiredByVersion is true when the partition has never been saved" {
+      coEvery { dao.getOldestTimestampByVersion(1) } returns null
+
+      runBlocking { cache.isExpiredByVersion(1) } shouldBe true
+    }
+
+    "isExpiredByVersion is false for a fresh partition and true once the 24h TTL lapses" {
+      val now = System.currentTimeMillis()
+      coEvery { dao.getOldestTimestampByVersion(1) } returns now
+      runBlocking { cache.isExpiredByVersion(1) } shouldBe false
+
+      coEvery { dao.getOldestTimestampByVersion(1) } returns now - DatabaseCache.CACHE_TIMEOUT_MILLIS - 1
+      runBlocking { cache.isExpiredByVersion(1) } shouldBe true
+    }
+
+    "isExpiredByVersion reads the per-version oldest timestamp" {
+      val now = System.currentTimeMillis()
+      coEvery { dao.getOldestTimestampByVersion(1) } returns now - DatabaseCache.CACHE_TIMEOUT_MILLIS - 1
+
+      runBlocking { cache.isExpiredByVersion(1) } shouldBe true
+
+      coEvery { dao.getOldestTimestampByVersion(1) } returns now
+      runBlocking { cache.isExpiredByVersion(1) } shouldBe false
+    }
+
+    "clear delegates to the DAO, with and without a version scope" {
+      coEvery { dao.clearAllLocations() } returns Unit
+      coEvery { dao.clearLocationsByVersion(1) } returns Unit
+      runBlocking {
+        cache.clear()
+        cache.clearByVersion(1)
+      }
+
+      coVerify { dao.clearAllLocations() }
+      coVerify { dao.clearLocationsByVersion(1) }
     }
   })
+
+private fun ref(id: Int, versionId: Int, name: String) = LocationRef(id = id, versionId = versionId, name = name)
+
+private fun entity(id: Int, versionId: Int, name: String) = LocationEntity(id = id, versionId = versionId, name = name, timestamp = 0L)

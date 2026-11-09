@@ -44,7 +44,7 @@ import com.kronos.nuzlink.data.db.entity.RuleEntity
       RouteSlotEntity::class,
       PartnerLinkEntity::class,
       VersionEntity::class,
-      LocationEntity::class
+      LocationEntity::class,
     ],
   version = 1,
 )

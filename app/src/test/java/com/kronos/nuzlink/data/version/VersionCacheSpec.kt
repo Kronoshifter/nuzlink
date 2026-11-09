@@ -1,45 +1,98 @@
 package com.kronos.nuzlink.data.version
 
+import com.kronos.nuzlink.data.DatabaseCache
+import com.kronos.nuzlink.data.db.cache.dao.VersionDao
+import com.kronos.nuzlink.data.db.cache.entity.VersionEntity
 import com.kronos.nuzlink.domain.version.VersionRef
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
-import java.nio.file.Files
-import kotlin.io.path.createTempDirectory
-import kotlin.io.path.writeText
-import kotlinx.serialization.json.Json
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 
 /**
- * Behavioral contract of [VersionCache] as a `Cache<List<VersionRef>, VersionCache.Key>`: the whole version list is one JSON file under the
- * base dir; every read failure degrades to a plain miss — never a throw.
+ * JVM contract of [VersionCache] over a mockk'd [VersionDao]: upserts stamp a fresh `timestamp`, the observe flows map entities to domain
+ * refs, and the TTL checks read through the DAO's count / oldest-timestamp queries. No Room database here — that leg is on-device.
  */
 class VersionCacheSpec :
   StringSpec({
-    val json = Json { ignoreUnknownKeys = true }
+    val dao = mockk<VersionDao>()
+    val cache = VersionCache(dao, Dispatchers.IO)
 
-    "save then load round-trips all fields at the documented file path" {
-      val baseDir = createTempDirectory("version-cache-test")
-      val store = VersionCache(baseDir, json)
-      val refs = listOf(VersionRef(id = 1, name = "Red", versionGroupId = 1))
+    "save upserts an entity stamped with a fresh timestamp" {
+      val slot = slot<VersionEntity>()
+      coEvery { dao.upsertVersion(capture(slot)) } returns Unit
+      val before = System.currentTimeMillis()
 
-      store[VersionCache.Key] = refs
+      cache.save(1, ref(1, "Red"))
 
-      Files.isRegularFile(baseDir.resolve("versions.json")) shouldBe true
-      store[VersionCache.Key] shouldBe refs
+      val after = System.currentTimeMillis()
+      val entity = slot.captured
+      entity.id shouldBe 1
+      entity.name shouldBe "Red"
+      entity.versionGroupId shouldBe 1
+      entity.generationId shouldBe 1
+      (entity.timestamp in before..after) shouldBe true
     }
 
-    "load of a never-saved key is a miss" {
-      val store = VersionCache(createTempDirectory("version-cache-test"), json)
+    "saveAll upserts every ref in one batch" {
+      val slot = slot<List<VersionEntity>>()
+      coEvery { dao.upsertVersions(capture(slot)) } returns Unit
 
-      store[VersionCache.Key] shouldBe null
+      cache.saveAll(listOf(ref(1, "Red"), ref(2, "Green")))
+
+      slot.captured.map { it.id } shouldBe listOf(1, 2)
     }
 
-    "a corrupt cache file degrades to a miss without throwing" {
-      val baseDir = createTempDirectory("version-cache-test")
-      val store = VersionCache(baseDir, json)
-      store[VersionCache.Key] = listOf(VersionRef(id = 1, name = "Red", versionGroupId = 1))
+    "stream maps the observed entity to its domain ref" {
+      every { dao.observeVersion(1) } returns flowOf(entity(1, "Red"))
 
-      baseDir.resolve("versions.json").writeText("not-json{{{")
+      cache.stream(1).toList() shouldBe listOf(ref(1, "Red"))
+    }
 
-      store[VersionCache.Key] shouldBe null
+    "streamAll maps every observed entity in order" {
+      every { dao.observeAllVersions() } returns flowOf(listOf(entity(1, "Red"), entity(2, "Green")))
+
+      cache.streamAll().first() shouldBe listOf(ref(1, "Red"), ref(2, "Green"))
+    }
+
+    "isEmpty reads the table count" {
+      coEvery { dao.getVersionCount() } returns 0
+      cache.isEmpty() shouldBe true
+
+      coEvery { dao.getVersionCount() } returns 3
+      cache.isEmpty() shouldBe false
+    }
+
+    "isExpired is true when nothing has ever been saved" {
+      coEvery { dao.getOldestTimestamp() } returns null
+
+      cache.isExpired() shouldBe true
+    }
+
+    "isExpired is false for a fresh partition and true once the 24h TTL lapses" {
+      val now = System.currentTimeMillis()
+      coEvery { dao.getOldestTimestamp() } returns now
+      cache.isExpired() shouldBe false
+
+      coEvery { dao.getOldestTimestamp() } returns now - DatabaseCache.CACHE_TIMEOUT_MILLIS - 1
+      cache.isExpired() shouldBe true
+    }
+
+    "clear delegates to the DAO" {
+      coEvery { dao.clearAllVersions() } returns Unit
+      cache.clear()
+
+      coVerify { dao.clearAllVersions() }
     }
   })
+
+private fun ref(id: Int, name: String) = VersionRef(id = id, name = name, versionGroupId = 1, generationId = 1)
+
+private fun entity(id: Int, name: String) = VersionEntity(id = id, name = name, versionGroupId = 1, generationId = 1, timestamp = 0L)
