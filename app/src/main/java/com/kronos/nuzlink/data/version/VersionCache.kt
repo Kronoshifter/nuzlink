@@ -13,14 +13,11 @@ import kotlinx.coroutines.withContext
 class VersionCache(
   private val versionDao: VersionDao,
   @IoDispatcher private val dispatcher: CoroutineDispatcher,
-) : DatabaseCache<VersionRef, VersionEntity, Int> {
-  override suspend fun save(key: Int, item: VersionRef) = withContext(dispatcher) { versionDao.upsertVersion(item.toEntity()) }
+) : DatabaseCache<VersionRef, VersionEntity> {
 
-  override suspend fun saveAll(items: List<VersionRef>) = withContext(dispatcher) { versionDao.upsertVersions(items.map { it.toEntity() }) }
+  suspend fun saveAll(items: List<VersionRef>) = withContext(dispatcher) { versionDao.upsertVersions(items.map { it.toEntity() }) }
 
-  override fun stream(key: Int): Flow<VersionRef> = versionDao.observeVersion(key).map { it.toDomain() }
-
-  override fun streamAll(): Flow<List<VersionRef>> = versionDao.observeAllVersions().map { entities -> entities.map { it.toDomain() } }
+  fun streamAll(): Flow<List<VersionRef>> = versionDao.observeAllVersions().map { entities -> entities.map { it.toDomain() } }
 
   override suspend fun isEmpty(): Boolean = withContext(dispatcher) { versionDao.getVersionCount() == 0 }
 

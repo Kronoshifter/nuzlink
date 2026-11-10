@@ -8,16 +8,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PokemonDao {
-  @Query("SELECT * FROM pokemon WHERE pokemonId = :pokemonId") fun observePokemon(pokemonId: Int): Flow<PokemonEntity>
-
   @Query("SELECT * FROM pokemon WHERE versionId = :versionId ORDER BY pokemonId ASC")
   fun observePokemonByVersion(versionId: Int): Flow<List<PokemonEntity>>
 
-  @Query("SELECT * FROM pokemon ORDER BY pokemonId ASC") fun observeAllPokemon(): Flow<List<PokemonEntity>>
-
-  @Upsert suspend fun upsertPokemon(pokemon: PokemonEntity)
-
-  @Upsert suspend fun upsertPokemons(pokemons: List<PokemonEntity>)
+  @Upsert suspend fun upsertPokemon(pokemons: List<PokemonEntity>)
 
   @Query("SELECT COUNT(*) FROM pokemon") suspend fun getPokemonCount(): Int
 

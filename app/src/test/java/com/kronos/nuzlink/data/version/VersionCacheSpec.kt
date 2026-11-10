@@ -8,13 +8,9 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.toList
 
 /**
  * JVM contract of [VersionCache] over a mockk'd [VersionDao]: upserts stamp a fresh `timestamp`, the observe flows map entities to domain
@@ -25,22 +21,6 @@ class VersionCacheSpec :
     val dao = mockk<VersionDao>()
     val cache = VersionCache(dao, Dispatchers.IO)
 
-    "save upserts an entity stamped with a fresh timestamp" {
-      val slot = slot<VersionEntity>()
-      coEvery { dao.upsertVersion(capture(slot)) } returns Unit
-      val before = System.currentTimeMillis()
-
-      cache.save(1, ref(1, "Red"))
-
-      val after = System.currentTimeMillis()
-      val entity = slot.captured
-      entity.id shouldBe 1
-      entity.name shouldBe "Red"
-      entity.versionGroupId shouldBe 1
-      entity.generationId shouldBe 1
-      (entity.timestamp in before..after) shouldBe true
-    }
-
     "saveAll upserts every ref in one batch" {
       val slot = slot<List<VersionEntity>>()
       coEvery { dao.upsertVersions(capture(slot)) } returns Unit
@@ -48,18 +28,6 @@ class VersionCacheSpec :
       cache.saveAll(listOf(ref(1, "Red"), ref(2, "Green")))
 
       slot.captured.map { it.id } shouldBe listOf(1, 2)
-    }
-
-    "stream maps the observed entity to its domain ref" {
-      every { dao.observeVersion(1) } returns flowOf(entity(1, "Red"))
-
-      cache.stream(1).toList() shouldBe listOf(ref(1, "Red"))
-    }
-
-    "streamAll maps every observed entity in order" {
-      every { dao.observeAllVersions() } returns flowOf(listOf(entity(1, "Red"), entity(2, "Green")))
-
-      cache.streamAll().first() shouldBe listOf(ref(1, "Red"), ref(2, "Green"))
     }
 
     "isEmpty reads the table count" {

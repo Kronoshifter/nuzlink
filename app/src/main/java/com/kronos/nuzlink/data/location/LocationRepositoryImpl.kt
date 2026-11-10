@@ -2,6 +2,8 @@ package com.kronos.nuzlink.data.location
 
 import co.pokeapi.pokekotlin.PokeApi
 import co.pokeapi.pokekotlin.PokeApi.Default.get
+import com.kronos.nuzlink.data.AbstractRepository
+import com.kronos.nuzlink.data.db.cache.entity.LocationEntity
 import com.kronos.nuzlink.di.IoDispatcher
 import com.kronos.nuzlink.domain.location.LocationRef
 import com.kronos.nuzlink.ext.findLocalizedName
@@ -19,10 +21,10 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 class LocationRepositoryImpl(
-  private val cache: LocationCache,
-  private val pokeApi: PokeApi,
-  @IoDispatcher private val dispatcher: CoroutineDispatcher,
-) : LocationRepository {
+  cache: LocationCache,
+  pokeApi: PokeApi,
+  @IoDispatcher dispatcher: CoroutineDispatcher,
+) : LocationRepository, AbstractRepository<LocationRef, LocationEntity, LocationCache>(cache, pokeApi, dispatcher) {
   private val syncState: MutableStateFlow<NetworkStatus<Unit>> = MutableStateFlow(NetworkStatus.Loading)
 
   override fun streamAllLocationsByVersion(versionId: Int): Flow<NetworkStatus<List<LocationRef>>> =

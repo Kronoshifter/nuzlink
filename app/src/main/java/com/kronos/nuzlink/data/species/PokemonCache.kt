@@ -14,14 +14,9 @@ import kotlinx.coroutines.withContext
 class PokemonCache(
   private val pokemonDao: PokemonDao,
   @IoDispatcher private val dispatcher: CoroutineDispatcher,
-) : DatabaseCache<PokemonRef, PokemonEntity, Int> {
-  override suspend fun save(key: Int, item: PokemonRef) = withContext(dispatcher) { pokemonDao.upsertPokemon(item.toEntity()) }
+) : DatabaseCache<PokemonRef, PokemonEntity> {
 
-  override suspend fun saveAll(items: List<PokemonRef>) = withContext(dispatcher) { pokemonDao.upsertPokemons(items.map { it.toEntity() }) }
-
-  override fun stream(key: Int): Flow<PokemonRef> = pokemonDao.observePokemon(key).map { it.toDomain() }
-
-  override fun streamAll(): Flow<List<PokemonRef>> = pokemonDao.observeAllPokemon().map { entities -> entities.map { it.toDomain() } }
+  suspend fun saveAll(items: List<PokemonRef>) = withContext(dispatcher) { pokemonDao.upsertPokemon(items.map { it.toEntity() }) }
 
   fun streamByVersion(versionId: Int): Flow<List<PokemonRef>> =
     pokemonDao.observePokemonByVersion(versionId).map { entities -> entities.map { it.toDomain() } }

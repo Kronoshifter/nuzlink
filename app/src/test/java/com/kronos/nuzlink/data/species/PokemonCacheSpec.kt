@@ -15,7 +15,6 @@ import io.mockk.slot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.toList
 
 /**
  * JVM contract of [PokemonCache] over a mockk'd [PokemonDao]: upserts stamp a fresh `timestamp`, the version-partitioned observe flows map
@@ -27,42 +26,13 @@ class PokemonCacheSpec :
     val dao = mockk<PokemonDao>()
     val cache = PokemonCache(dao, Dispatchers.IO)
 
-    "save upserts an entity stamped with a fresh timestamp" {
-      val slot = slot<PokemonEntity>()
-      coEvery { dao.upsertPokemon(capture(slot)) } returns Unit
-      val before = System.currentTimeMillis()
-
-      cache.save(1, ref(1, 0, 1, "Bulbasaur"))
-
-      val after = System.currentTimeMillis()
-      val entity = slot.captured
-      entity.pokemonId shouldBe 1
-      entity.speciesId shouldBe 1
-      entity.name shouldBe "Bulbasaur"
-      entity.front shouldBe "https://sprites.test/1.png"
-      entity.back shouldBe null
-      (entity.timestamp in before..after) shouldBe true
-    }
-
     "saveAll upserts every ref in one batch" {
       val slot = slot<List<PokemonEntity>>()
-      coEvery { dao.upsertPokemons(capture(slot)) } returns Unit
+      coEvery { dao.upsertPokemon(capture(slot)) } returns Unit
 
       cache.saveAll(listOf(ref(1, 0, 1, "Bulbasaur"), ref(4, 0, 4, "Charmander")))
 
       slot.captured.map { it.pokemonId } shouldBe listOf(1, 4)
-    }
-
-    "stream maps the observed entity to its domain ref" {
-      every { dao.observePokemon(1) } returns flowOf(entity(1, 0, 1, "Bulbasaur"))
-
-      cache.stream(1).toList().single() shouldBe ref(1, 0, 1, "Bulbasaur")
-    }
-
-    "streamAll maps every observed entity in order" {
-      every { dao.observeAllPokemon() } returns flowOf(listOf(entity(1, 0, 1, "Bulbasaur"), entity(4, 0, 4, "Charmander")))
-
-      cache.streamAll().first().map { it.pokemonId } shouldBe listOf(1, 4)
     }
 
     "streamByVersion observes only the requested version's rows" {

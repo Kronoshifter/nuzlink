@@ -13,15 +13,9 @@ import kotlinx.coroutines.withContext
 class LocationCache(
   private val locationDao: LocationDao,
   @IoDispatcher private val dispatcher: CoroutineDispatcher,
-) : DatabaseCache<LocationRef, LocationEntity, Int> {
-  override suspend fun save(key: Int, item: LocationRef) = withContext(dispatcher) { locationDao.upsertLocation(item.toEntity()) }
+) : DatabaseCache<LocationRef, LocationEntity> {
 
-  override suspend fun saveAll(items: List<LocationRef>) =
-    withContext(dispatcher) { locationDao.upsertLocations(items.map { it.toEntity() }) }
-
-  override fun stream(key: Int): Flow<LocationRef> = locationDao.observeLocation(key).map { it.toDomain() }
-
-  override fun streamAll(): Flow<List<LocationRef>> = locationDao.observeAllLocations().map { entities -> entities.map { it.toDomain() } }
+  suspend fun saveAll(items: List<LocationRef>) = withContext(dispatcher) { locationDao.upsertLocations(items.map { it.toEntity() }) }
 
   fun streamByVersion(versionId: Int): Flow<List<LocationRef>> =
     locationDao.observeLocationsByVersion(versionId).map { entities -> entities.map { it.toDomain() } }

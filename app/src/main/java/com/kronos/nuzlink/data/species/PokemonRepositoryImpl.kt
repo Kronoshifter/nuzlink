@@ -2,9 +2,12 @@ package com.kronos.nuzlink.data.species
 
 import co.pokeapi.pokekotlin.PokeApi
 import co.pokeapi.pokekotlin.PokeApi.Default.get
+import com.kronos.nuzlink.data.AbstractRepository
+import com.kronos.nuzlink.data.db.cache.entity.PokemonEntity
 import com.kronos.nuzlink.di.IoDispatcher
 import com.kronos.nuzlink.domain.species.PokemonRef
 import com.kronos.nuzlink.domain.species.PokemonSprites
+import com.kronos.nuzlink.ext.findLocalizedName
 import com.kronos.nuzlink.network.NetworkStatus
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
@@ -19,10 +22,10 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 class PokemonRepositoryImpl(
-  private val cache: PokemonCache,
-  private val pokeApi: PokeApi,
-  @IoDispatcher private val dispatcher: CoroutineDispatcher,
-) : PokemonRepository {
+  cache: PokemonCache,
+  pokeApi: PokeApi,
+  @IoDispatcher dispatcher: CoroutineDispatcher,
+) : PokemonRepository, AbstractRepository<PokemonRef, PokemonEntity, PokemonCache>(cache, pokeApi, dispatcher) {
   private val syncState: MutableStateFlow<NetworkStatus<Unit>> = MutableStateFlow(NetworkStatus.Loading)
 
   override fun streamPokemonByVersion(versionId: Int): Flow<NetworkStatus<List<PokemonRef>>> =
@@ -78,7 +81,7 @@ class PokemonRepositoryImpl(
                     pokemonId = it.id,
                     versionId = versionId,
                     speciesId = it.species.id,
-                    name = it.name,
+                    name = species.names.findLocalizedName() ?: it.name,
                     sprites =
                       PokemonSprites(
                         front = it.sprites.frontDefault,

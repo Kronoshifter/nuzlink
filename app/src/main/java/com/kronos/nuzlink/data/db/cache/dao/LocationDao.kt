@@ -8,14 +8,11 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface LocationDao {
-  @Query("SELECT * FROM location WHERE id = :locationId") fun observeLocation(locationId: Int): Flow<LocationEntity>
 
   @Query("SELECT * FROM location ORDER BY id ASC") fun observeAllLocations(): Flow<List<LocationEntity>>
 
   @Query("SELECT * FROM location WHERE versionId = :versionId ORDER BY id ASC")
   fun observeLocationsByVersion(versionId: Int): Flow<List<LocationEntity>>
-
-  @Upsert suspend fun upsertLocation(location: LocationEntity)
 
   @Upsert suspend fun upsertLocations(locations: List<LocationEntity>)
 

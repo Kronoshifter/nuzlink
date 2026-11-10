@@ -74,7 +74,7 @@ class PokemonRepositoryImplSpec :
       coEvery { dao.getOldestTimestampByVersion(1) } returns null
       coEvery { dao.clearPokemonByVersion(1) } returns Unit
       val saved = slot<List<PokemonEntity>>()
-      coEvery { dao.upsertPokemons(capture(saved)) } returns Unit
+      coEvery { dao.upsertPokemon(capture(saved)) } returns Unit
       // Post-sync state of the partition as observed: one row per pokemon.
       every { dao.observePokemonByVersion(1) } returns flowOf(listOf(entity(1, 1, 1, "Bulbasaur"), entity(4, 1, 2, "Ivysaur")))
 
@@ -110,7 +110,7 @@ class PokemonRepositoryImplSpec :
       coEvery { dao.getOldestTimestampByVersion(1) } returns null
       coEvery { dao.clearPokemonByVersion(1) } returns Unit
       val saved = slot<List<PokemonEntity>>()
-      coEvery { dao.upsertPokemons(capture(saved)) } returns Unit
+      coEvery { dao.upsertPokemon(capture(saved)) } returns Unit
       every { dao.observePokemonByVersion(1) } returns flowOf(listOf(entity(1, 1, 1, "Bulbasaur")))
 
       val (api, group) = mockLiveLeg()

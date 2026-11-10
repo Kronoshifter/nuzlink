@@ -2,6 +2,8 @@ package com.kronos.nuzlink.data.version
 
 import co.pokeapi.pokekotlin.PokeApi
 import co.pokeapi.pokekotlin.PokeApi.Default.get
+import com.kronos.nuzlink.data.AbstractRepository
+import com.kronos.nuzlink.data.db.cache.entity.VersionEntity
 import com.kronos.nuzlink.di.IoDispatcher
 import com.kronos.nuzlink.domain.version.VersionRef
 import com.kronos.nuzlink.ext.findLocalizedName
@@ -20,10 +22,10 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 class VersionRepositoryImpl(
-  private val cache: VersionCache,
-  private val pokeApi: PokeApi,
-  @IoDispatcher private val dispatcher: CoroutineDispatcher,
-) : VersionRepository {
+  cache: VersionCache,
+  pokeApi: PokeApi,
+  @IoDispatcher dispatcher: CoroutineDispatcher,
+) : VersionRepository, AbstractRepository<VersionRef, VersionEntity, VersionCache>(cache, pokeApi, dispatcher) {
   private val syncState: MutableStateFlow<NetworkStatus<Unit>> = MutableStateFlow(NetworkStatus.Loading)
 
   override fun streamVersions(): Flow<NetworkStatus<List<VersionRef>>> =
