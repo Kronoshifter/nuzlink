@@ -4,8 +4,10 @@ import androidx.room3.ColumnTypeConverters
 import androidx.room3.Database
 import androidx.room3.RoomDatabase
 import com.kronos.nuzlink.data.db.cache.dao.LocationDao
+import com.kronos.nuzlink.data.db.cache.dao.PokemonDao
 import com.kronos.nuzlink.data.db.cache.dao.VersionDao
 import com.kronos.nuzlink.data.db.cache.entity.LocationEntity
+import com.kronos.nuzlink.data.db.cache.entity.PokemonEntity
 import com.kronos.nuzlink.data.db.cache.entity.VersionEntity
 import com.kronos.nuzlink.data.db.dao.CaptureDao
 import com.kronos.nuzlink.data.db.dao.EventDao
@@ -45,6 +47,7 @@ import com.kronos.nuzlink.data.db.entity.RuleEntity
       PartnerLinkEntity::class,
       VersionEntity::class,
       LocationEntity::class,
+      PokemonEntity::class,
     ],
   version = 1,
 )
@@ -66,4 +69,6 @@ abstract class AppDatabase : RoomDatabase() {
   abstract fun versionDao(): VersionDao
 
   abstract fun locationDao(): LocationDao
+
+  abstract fun pokemonDao(): PokemonDao
 }

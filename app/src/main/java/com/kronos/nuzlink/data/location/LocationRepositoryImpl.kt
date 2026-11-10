@@ -40,45 +40,48 @@ class LocationRepositoryImpl(
       }
       .flowOn(dispatcher)
 
-  suspend fun syncLocationsByVersion(versionId: Int, forceRefresh: Boolean) {
+  override suspend fun syncLocationsByVersion(versionId: Int, forceRefresh: Boolean) {
     syncState.update { NetworkStatus.Loading }
 
     try {
       val isCacheEmpty = cache.isEmptyByVersion(versionId)
       val isCacheExpired = cache.isExpiredByVersion(versionId)
 
-      if (isCacheEmpty || isCacheExpired || forceRefresh) {
-        if (isCacheExpired || forceRefresh) {
-          cache.clearByVersion(versionId)
-        }
-
-        val versionGroup = pokeApi.getVersion(versionId).versionGroup.get()
-        val fanOutPermits = Semaphore(8)
-
-        val regions = coroutineScope {
-          versionGroup.regions.map { regionHandle -> async { fanOutPermits.withPermit { regionHandle.get() } } }.awaitAll()
-        }
-
-        val locationRefs =
-          regions
-            .flatMap { region ->
-              coroutineScope {
-                region.locations.map { locationHandle -> async { fanOutPermits.withPermit { locationHandle.get() } } }.awaitAll()
-              }
-            }
-            .filter { location -> location.gameIndices.any { it.generation.id == versionGroup.generation.id } }
-            .map { location ->
-              LocationRef(
-                id = location.id,
-                versionId = versionId,
-                name = location.names.findLocalizedName() ?: location.name,
-              )
-            }
-
-        cache.saveAll(locationRefs)
-
+      if (!isCacheEmpty && !isCacheExpired && !forceRefresh) {
         syncState.update { NetworkStatus.Success(Unit) }
+        return
       }
+
+      if (isCacheExpired || forceRefresh) {
+        cache.clearByVersion(versionId)
+      }
+
+      val versionGroup = pokeApi.getVersion(versionId).versionGroup.get()
+      val fanOutPermits = Semaphore(8)
+
+      val regions = coroutineScope {
+        versionGroup.regions.map { regionHandle -> async { fanOutPermits.withPermit { regionHandle.get() } } }.awaitAll()
+      }
+
+      val locationRefs =
+        regions
+          .flatMap { region ->
+            coroutineScope {
+              region.locations.map { locationHandle -> async { fanOutPermits.withPermit { locationHandle.get() } } }.awaitAll()
+            }
+          }
+          .filter { location -> location.gameIndices.any { it.generation.id == versionGroup.generation.id } }
+          .map { location ->
+            LocationRef(
+              id = location.id,
+              versionId = versionId,
+              name = location.names.findLocalizedName() ?: location.name,
+            )
+          }
+
+      cache.saveAll(locationRefs)
+
+      syncState.update { NetworkStatus.Success(Unit) }
     } catch (e: Exception) {
       syncState.update { NetworkStatus.Failure(e) }
     }

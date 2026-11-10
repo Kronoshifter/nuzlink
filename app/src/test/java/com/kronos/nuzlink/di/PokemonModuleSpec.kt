@@ -1,6 +1,7 @@
 package com.kronos.nuzlink.di
 
 import co.pokeapi.pokekotlin.PokeApi
+import com.kronos.nuzlink.data.db.cache.dao.PokemonDao
 import com.kronos.nuzlink.data.species.PokemonCache
 import com.kronos.nuzlink.data.species.PokemonRepository
 import com.kronos.nuzlink.data.species.PokemonRepositoryImpl
@@ -8,10 +9,8 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.mockk
-import kotlin.io.path.createTempDirectory
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.serialization.json.Json
 import org.koin.core.context.GlobalContext.startKoin
 import org.koin.core.context.GlobalContext.stopKoin
 import org.koin.core.qualifier.named
@@ -23,8 +22,8 @@ import org.koin.plugin.module.dsl.single
 /**
  * Koin spec for the pokemon graph (bead m0.13 verify clause). A JVM spec has no Android `Context`, so it cannot resolve the production
  * `pokemonModule` — whose store binding builds from `Context.noBackupFilesDir`. Instead this spec starts its own Koin root that reuses the
- * PRODUCTION repository binding (`single<PokemonRepositoryImpl>() bind PokemonRepository::class`) with a JVM temp-dir [PokemonCache] and a
- * mockk'd [PokeApi] standing in for the production networked single.
+ * PRODUCTION repository binding (`single<PokemonRepositoryImpl>() bind PokemonRepository::class`) with a mockk'd [PokemonDao]-backed
+ * [PokemonCache] and a mockk'd [PokeApi] standing in for the production networked single.
  */
 class PokemonModuleSpec :
   StringSpec({
@@ -52,6 +51,4 @@ private fun testPokemonModule() = module {
 
 private fun ioDispatcherForSpec() = Dispatchers.IO
 
-private const val POKEMON_MODULE_SPEC = "pokemon-module-spec"
-
-private fun pokemonCacheForSpec(): PokemonCache = PokemonCache(createTempDirectory(POKEMON_MODULE_SPEC), Json { ignoreUnknownKeys = true })
+private fun pokemonCacheForSpec(): PokemonCache = PokemonCache(mockk<PokemonDao>(), Dispatchers.IO)

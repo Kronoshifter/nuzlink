@@ -1,95 +1,138 @@
 package com.kronos.nuzlink.data.species
 
+import com.kronos.nuzlink.data.DatabaseCache
+import com.kronos.nuzlink.data.db.cache.dao.PokemonDao
+import com.kronos.nuzlink.data.db.cache.entity.PokemonEntity
 import com.kronos.nuzlink.domain.species.PokemonRef
 import com.kronos.nuzlink.domain.species.PokemonSprites
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
-import java.nio.file.Files
-import kotlin.io.path.createTempDirectory
-import kotlin.io.path.writeText
-import kotlinx.serialization.json.Json
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 
 /**
- * Behavioral contract of [PokemonCache] as a `Cache<PokemonRef, PokemonCache.Key>`: one JSON file per pokemon under the base dir; every
- * read failure degrades to a plain miss — never a throw.
+ * JVM contract of [PokemonCache] over a mockk'd [PokemonDao]: upserts stamp a fresh `timestamp`, the version-partitioned observe flows map
+ * entities to domain refs, and the TTL checks read through the DAO's per-version count / oldest-timestamp queries. No Room database here —
+ * that leg is on-device.
  */
 class PokemonCacheSpec :
   StringSpec({
-    val json = Json { ignoreUnknownKeys = true }
+    val dao = mockk<PokemonDao>()
+    val cache = PokemonCache(dao, Dispatchers.IO)
 
-    "save then load round-trips all fields at the documented file path" {
-      val baseDir = createTempDirectory("pokemon-cache-test")
-      val store = PokemonCache(baseDir, json)
-      val ref =
-        PokemonRef(
-          pokemonId = 1,
-          speciesId = 1,
-          name = "Bulbasaur",
-          sprites = PokemonSprites(front = "https://example.com/1.png", back = null),
-          cachedAt = 42L,
-        )
+    "save upserts an entity stamped with a fresh timestamp" {
+      val slot = slot<PokemonEntity>()
+      coEvery { dao.upsertPokemon(capture(slot)) } returns Unit
+      val before = System.currentTimeMillis()
 
-      store[PokemonCache.Key(1)] = ref
+      cache.save(1, ref(1, 0, 1, "Bulbasaur"))
 
-      Files.isRegularFile(baseDir.resolve("pokemon-1.json")) shouldBe true
-      store[PokemonCache.Key(1)] shouldBe ref
+      val after = System.currentTimeMillis()
+      val entity = slot.captured
+      entity.pokemonId shouldBe 1
+      entity.speciesId shouldBe 1
+      entity.name shouldBe "Bulbasaur"
+      entity.front shouldBe "https://sprites.test/1.png"
+      entity.back shouldBe null
+      (entity.timestamp in before..after) shouldBe true
     }
 
-    "a record whose speciesId differs from its pokemonId round-trips on the pokemonId key" {
-      val store = PokemonCache(createTempDirectory("pokemon-cache-test"), json)
-      val ref =
-        PokemonRef(pokemonId = 7, speciesId = 5, name = "Chansey", sprites = PokemonSprites(front = null, back = null), cachedAt = 3L)
+    "saveAll upserts every ref in one batch" {
+      val slot = slot<List<PokemonEntity>>()
+      coEvery { dao.upsertPokemons(capture(slot)) } returns Unit
 
-      store[PokemonCache.Key(7)] = ref
+      cache.saveAll(listOf(ref(1, 0, 1, "Bulbasaur"), ref(4, 0, 4, "Charmander")))
 
-      store[PokemonCache.Key(7)] shouldBe ref
+      slot.captured.map { it.pokemonId } shouldBe listOf(1, 4)
     }
 
-    "load of a never-saved key is a miss" {
-      val store = PokemonCache(createTempDirectory("pokemon-cache-test"), json)
+    "stream maps the observed entity to its domain ref" {
+      every { dao.observePokemon(1) } returns flowOf(entity(1, 0, 1, "Bulbasaur"))
 
-      store[PokemonCache.Key(99)] shouldBe null
+      cache.stream(1).toList().single() shouldBe ref(1, 0, 1, "Bulbasaur")
     }
 
-    "a corrupt cache file degrades to a miss without throwing" {
-      val baseDir = createTempDirectory("pokemon-cache-test")
-      val store = PokemonCache(baseDir, json)
-      val ref =
-        PokemonRef(pokemonId = 4, speciesId = 4, name = "Charmander", sprites = PokemonSprites(front = null, back = null), cachedAt = 7L)
-      store[PokemonCache.Key(4)] = ref
+    "streamAll maps every observed entity in order" {
+      every { dao.observeAllPokemon() } returns flowOf(listOf(entity(1, 0, 1, "Bulbasaur"), entity(4, 0, 4, "Charmander")))
 
-      baseDir.resolve("pokemon-4.json").writeText("not-json{{{")
-
-      store[PokemonCache.Key(4)] shouldBe null
+      cache.streamAll().first().map { it.pokemonId } shouldBe listOf(1, 4)
     }
 
-    "a record whose pokemonId disagrees with the key is a miss" {
-      val baseDir = createTempDirectory("pokemon-cache-test")
-      val store = PokemonCache(baseDir, json)
+    "streamByVersion observes only the requested version's rows" {
+      every { dao.observePokemonByVersion(1) } returns flowOf(listOf(entity(1, 1, 1, "Bulbasaur")))
 
-      baseDir
-        .resolve("pokemon-7.json")
-        .writeText("""{"pokemonId":9,"speciesId":9,"name":"Mewtwo","sprites":{"front":null,"back":null},"cachedAt":1}""")
-
-      store[PokemonCache.Key(7)] shouldBe null
+      cache.streamByVersion(1).first() shouldBe listOf(ref(1, 1, 1, "Bulbasaur"))
     }
 
-    "a record whose speciesId disagrees with the key but whose pokemonId matches is a hit" {
-      val baseDir = createTempDirectory("pokemon-cache-test")
-      val store = PokemonCache(baseDir, json)
+    "isEmpty and isEmptyByVersion read the table and partition counts" {
+      coEvery { dao.getPokemonCount() } returns 0
+      coEvery { dao.getPokemonCountByVersion(1) } returns 2
 
-      baseDir
-        .resolve("pokemon-7.json")
-        .writeText("""{"pokemonId":7,"speciesId":99,"name":"Mew","sprites":{"front":null,"back":null},"cachedAt":1}""")
-
-      store[PokemonCache.Key(7)] shouldBe
-        PokemonRef(pokemonId = 7, speciesId = 99, name = "Mew", sprites = PokemonSprites(front = null, back = null), cachedAt = 1L)
+      cache.isEmpty() shouldBe true
+      cache.isEmptyByVersion(1) shouldBe false
     }
 
-    "a non-positive key is a miss without touching the filesystem" {
-      val store = PokemonCache(createTempDirectory("pokemon-cache-test"), json)
+    "isExpiredByVersion is true when the partition has never been saved" {
+      coEvery { dao.getOldestTimestampByVersion(1) } returns null
 
-      store[PokemonCache.Key(0)] shouldBe null
-      store[PokemonCache.Key(-1)] shouldBe null
+      cache.isExpiredByVersion(1) shouldBe true
+    }
+
+    "isExpiredByVersion is false for a fresh partition and true once the 24h TTL lapses" {
+      val now = System.currentTimeMillis()
+      coEvery { dao.getOldestTimestampByVersion(1) } returns now
+      cache.isExpiredByVersion(1) shouldBe false
+
+      coEvery { dao.getOldestTimestampByVersion(1) } returns now - DatabaseCache.CACHE_TIMEOUT_MILLIS - 1
+      cache.isExpiredByVersion(1) shouldBe true
+    }
+
+    "isExpiredByVersion reads the per-version oldest timestamp" {
+      val now = System.currentTimeMillis()
+      coEvery { dao.getOldestTimestampByVersion(1) } returns now - DatabaseCache.CACHE_TIMEOUT_MILLIS - 1
+
+      cache.isExpiredByVersion(1) shouldBe true
+
+      coEvery { dao.getOldestTimestampByVersion(1) } returns now
+      cache.isExpiredByVersion(1) shouldBe false
+    }
+
+    "clear delegates to the DAO, with and without a version scope" {
+      coEvery { dao.clearAllPokemon() } returns Unit
+      coEvery { dao.clearPokemonByVersion(1) } returns Unit
+      run {
+        cache.clear()
+        cache.clearByVersion(1)
+      }
+
+      coVerify { dao.clearAllPokemon() }
+      coVerify { dao.clearPokemonByVersion(1) }
     }
   })
+
+private fun ref(pokemonId: Int, versionId: Int, speciesId: Int, name: String) =
+  PokemonRef(
+    pokemonId = pokemonId,
+    versionId = versionId,
+    speciesId = speciesId,
+    name = name,
+    sprites = PokemonSprites(front = "https://sprites.test/$pokemonId.png", back = null),
+  )
+
+private fun entity(pokemonId: Int, versionId: Int, speciesId: Int, name: String) =
+  PokemonEntity(
+    pokemonId = pokemonId,
+    versionId = versionId,
+    speciesId = speciesId,
+    name = name,
+    front = "https://sprites.test/$pokemonId.png",
+    back = null,
+    timestamp = 0L,
+  )

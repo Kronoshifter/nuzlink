@@ -1,38 +1,63 @@
 package com.kronos.nuzlink.data.species
 
-import com.kronos.nuzlink.data.Cache
-import com.kronos.nuzlink.data.readFileIfItExists
-import com.kronos.nuzlink.data.saveToFile
+import com.kronos.nuzlink.data.DatabaseCache
+import com.kronos.nuzlink.data.db.cache.dao.PokemonDao
+import com.kronos.nuzlink.data.db.cache.entity.PokemonEntity
+import com.kronos.nuzlink.di.IoDispatcher
 import com.kronos.nuzlink.domain.species.PokemonRef
-import java.nio.file.Path
-import kotlinx.serialization.json.Json
-
-private const val FILE_PREFIX = "pokemon"
-private const val JSON_FILE_EXTENSION = "json"
+import com.kronos.nuzlink.domain.species.PokemonSprites
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 class PokemonCache(
-  private val baseDir: Path,
-  private val json: Json,
-) : Cache<PokemonRef, PokemonCache.Key> {
-  override fun load(key: Key): PokemonRef? {
-    if (key.pokemonId <= 0) return null
-    return key.file().readFileIfItExists { text -> text.decode() }?.takeIf { it.pokemonId == key.pokemonId }
+  private val pokemonDao: PokemonDao,
+  @IoDispatcher private val dispatcher: CoroutineDispatcher,
+) : DatabaseCache<PokemonRef, PokemonEntity, Int> {
+  override suspend fun save(key: Int, item: PokemonRef) = withContext(dispatcher) { pokemonDao.upsertPokemon(item.toEntity()) }
+
+  override suspend fun saveAll(items: List<PokemonRef>) = withContext(dispatcher) { pokemonDao.upsertPokemons(items.map { it.toEntity() }) }
+
+  override fun stream(key: Int): Flow<PokemonRef> = pokemonDao.observePokemon(key).map { it.toDomain() }
+
+  override fun streamAll(): Flow<List<PokemonRef>> = pokemonDao.observeAllPokemon().map { entities -> entities.map { it.toDomain() } }
+
+  fun streamByVersion(versionId: Int): Flow<List<PokemonRef>> =
+    pokemonDao.observePokemonByVersion(versionId).map { entities -> entities.map { it.toDomain() } }
+
+  override suspend fun isEmpty(): Boolean = withContext(dispatcher) { pokemonDao.getPokemonCount() == 0 }
+
+  suspend fun isEmptyByVersion(versionId: Int): Boolean = withContext(dispatcher) { pokemonDao.getPokemonCountByVersion(versionId) == 0 }
+
+  suspend fun isExpiredByVersion(versionId: Int): Boolean {
+    val oldest = withContext(dispatcher) { pokemonDao.getOldestTimestampByVersion(versionId) } ?: 0L
+    val currentTime = System.currentTimeMillis()
+
+    return (currentTime - oldest) > DatabaseCache.CACHE_TIMEOUT_MILLIS
   }
 
-  override fun save(key: Key, item: PokemonRef) =
-    key
-      .file()
-      .saveToFile(
-        textToWrite = item.encode(),
-        baseDir = baseDir,
-        prefix = FILE_PREFIX,
-      )
+  override suspend fun clear() = withContext(dispatcher) { pokemonDao.clearAllPokemon() }
 
-  data class Key(val pokemonId: Int) : Cache.Key<PokemonRef>
+  suspend fun clearByVersion(versionId: Int) = withContext(dispatcher) { pokemonDao.clearPokemonByVersion(versionId) }
 
-  override fun Key.file(): Path = baseDir.resolve("$FILE_PREFIX-$pokemonId.$JSON_FILE_EXTENSION")
+  override fun PokemonRef.toEntity() =
+    PokemonEntity(
+      pokemonId = pokemonId,
+      versionId = versionId,
+      speciesId = speciesId,
+      name = name,
+      front = sprites.front,
+      back = sprites.back,
+      timestamp = System.currentTimeMillis(),
+    )
 
-  private fun PokemonRef.encode() = json.encodeToString(this)
-
-  private fun String.decode() = json.decodeFromString<PokemonRef>(this)
+  override fun PokemonEntity.toDomain() =
+    PokemonRef(
+      pokemonId = pokemonId,
+      versionId = versionId,
+      speciesId = speciesId,
+      name = name,
+      sprites = PokemonSprites(front = front, back = back),
+    )
 }

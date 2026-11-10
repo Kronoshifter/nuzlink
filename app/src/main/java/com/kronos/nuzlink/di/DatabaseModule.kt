@@ -5,6 +5,9 @@ import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.kronos.nuzlink.data.db.AppDatabase
 import com.kronos.nuzlink.data.db.JournalWriterImpl
+import com.kronos.nuzlink.data.db.cache.dao.LocationDao
+import com.kronos.nuzlink.data.db.cache.dao.PokemonDao
+import com.kronos.nuzlink.data.db.cache.dao.VersionDao
 import com.kronos.nuzlink.data.db.dao.CaptureDao
 import com.kronos.nuzlink.data.db.dao.EventDao
 import com.kronos.nuzlink.data.db.dao.PartnerLinkDao
@@ -36,6 +39,9 @@ val databaseModule =
     factory { create(::eventDao) }
     factory { create(::routeSlotDao) }
     factory { create(::partnerLinkDao) }
+    factory { create(::versionDao) }
+    factory { create(::locationDao) }
+    factory { create(::pokemonDao) }
     single<JournalWriterImpl>() bind JournalWriter::class
   }
 
@@ -66,3 +72,9 @@ private fun eventDao(db: AppDatabase): EventDao = db.eventDao()
 private fun routeSlotDao(db: AppDatabase): RouteSlotDao = db.routeSlotDao()
 
 private fun partnerLinkDao(db: AppDatabase): PartnerLinkDao = db.partnerLinkDao()
+
+private fun versionDao(db: AppDatabase): VersionDao = db.versionDao()
+
+private fun locationDao(db: AppDatabase): LocationDao = db.locationDao()
+
+private fun pokemonDao(db: AppDatabase): PokemonDao = db.pokemonDao()

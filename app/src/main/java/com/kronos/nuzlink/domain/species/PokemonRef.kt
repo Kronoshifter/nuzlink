@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 /**
  * Curated Pokémon reference record (design D4) — the domain-boundary type returned by `PokemonRepository`, so it lives in `domain/` even
- * though its only M0 consumer is the file-backed cache store in `data/species/`.
+ * though its only M0 consumer is the Room-backed cache store in `data/species/`.
  *
  * Carries exactly what the UI draws and nothing more (RC-3: immunity to pokekotlin `-pre` model churn) — a name snapshot plus the few
  * sprite URLs as a typed [sprites] record; no coil, no image loading, URLs only. [pokemonId] is the `/pokemon/{id}` address — the canonical
@@ -13,10 +13,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class PokemonRef(
   val pokemonId: Int,
+  val versionId: Int,
   val speciesId: Int,
   val name: String,
   val sprites: PokemonSprites,
-  val cachedAt: Long,
 )
 
 @Serializable

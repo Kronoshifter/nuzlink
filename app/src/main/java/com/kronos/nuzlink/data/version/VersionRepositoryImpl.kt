@@ -48,39 +48,42 @@ class VersionRepositoryImpl(
       val isCacheEmpty = cache.isEmpty()
       val isCacheExpired = cache.isExpired()
 
-      if (isCacheEmpty || isCacheExpired || forceRefresh) {
-        if (isCacheExpired || forceRefresh) {
-          cache.clear()
-        }
+      if (!isCacheEmpty && !isCacheExpired && !forceRefresh) {
+        syncState.update { NetworkStatus.Success(Unit) }
+        return
+      }
 
-        val fanOutPermits = Semaphore(8)
+      if (isCacheExpired || forceRefresh) {
+        cache.clear()
+      }
 
-        paginatedVersionFlow().collect { versionHandles ->
-          val versionRefs = coroutineScope {
-            versionHandles
-              .map { handle ->
-                async {
-                  fanOutPermits.withPermit {
-                    val version = handle.get()
-                    val versionGroup = version.versionGroup.get()
+      val fanOutPermits = Semaphore(8)
 
-                    VersionRef(
-                      id = version.id,
-                      name = version.names.findLocalizedName() ?: version.name,
-                      versionGroupId = versionGroup.id,
-                      generationId = versionGroup.generation.id,
-                    )
-                  }
+      paginatedVersionFlow().collect { versionHandles ->
+        val versionRefs = coroutineScope {
+          versionHandles
+            .map { handle ->
+              async {
+                fanOutPermits.withPermit {
+                  val version = handle.get()
+                  val versionGroup = version.versionGroup.get()
+
+                  VersionRef(
+                    id = version.id,
+                    name = version.names.findLocalizedName() ?: version.name,
+                    versionGroupId = versionGroup.id,
+                    generationId = versionGroup.generation.id,
+                  )
                 }
               }
-              .awaitAll()
-          }
-
-          cache.saveAll(versionRefs)
+            }
+            .awaitAll()
         }
 
-        syncState.update { NetworkStatus.Success(Unit) }
+        cache.saveAll(versionRefs)
       }
+
+      syncState.update { NetworkStatus.Success(Unit) }
     } catch (e: Exception) {
       syncState.update { NetworkStatus.Failure(e) }
     }

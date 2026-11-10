@@ -6,4 +6,6 @@ import kotlinx.coroutines.flow.Flow
 
 interface LocationRepository {
   fun streamAllLocationsByVersion(versionId: Int): Flow<NetworkStatus<List<LocationRef>>>
+
+  suspend fun syncLocationsByVersion(versionId: Int, forceRefresh: Boolean = false)
 }

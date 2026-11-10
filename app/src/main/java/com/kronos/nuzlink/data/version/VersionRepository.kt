@@ -7,5 +7,5 @@ import kotlinx.coroutines.flow.Flow
 interface VersionRepository {
   fun streamVersions(): Flow<NetworkStatus<List<VersionRef>>>
 
-  suspend fun syncVersions(forceRefresh: Boolean)
+  suspend fun syncVersions(forceRefresh: Boolean = false)
 }
