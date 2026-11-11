@@ -5,9 +5,9 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.request.crossfade
+import com.kronos.nuzlink.di.dataModule
 import com.kronos.nuzlink.di.databaseModule
 import com.kronos.nuzlink.di.navigationModule
-import com.kronos.nuzlink.di.pokemonModule
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.GlobalContext.startKoin
@@ -20,7 +20,7 @@ class NuzlinkApp : Application(), SingletonImageLoader.Factory {
     startKoin {
       androidLogger()
       androidContext(this@NuzlinkApp)
-      modules(databaseModule, pokemonModule, navigationModule)
+      modules(databaseModule, dataModule, navigationModule)
     }
   }
 }
