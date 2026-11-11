@@ -3,6 +3,8 @@ package com.kronos.nuzlink.data.species
 import co.pokeapi.pokekotlin.PokeApi
 import co.pokeapi.pokekotlin.PokeApi.Default.get
 import co.pokeapi.pokekotlin.model.Handle
+import co.pokeapi.pokekotlin.model.Language
+import co.pokeapi.pokekotlin.model.Name
 import co.pokeapi.pokekotlin.model.Pokedex
 import co.pokeapi.pokekotlin.model.PokemonEntry
 import co.pokeapi.pokekotlin.model.PokemonSpecies
@@ -237,8 +239,17 @@ private suspend fun mockPokemonEntry(pokemonId: Int, speciesId: Int, name: Strin
 
   coEvery { varietyHandle.get() } returns variety
 
+  val langHandle = mockk<Handle.Named<Language>>()
+  every { langHandle.name } returns "en"
+
+  val nameEntry = mockk<Name>()
+  every { nameEntry.language } returns langHandle
+  every { nameEntry.name } returns name
+
   val species = mockk<PokemonSpecies>()
   every { species.varieties } returns listOf(PokemonSpeciesVariety(isDefault = true, variety = varietyHandle))
+  // The impl resolves the display name from the species' localized names before falling back to the variety name.
+  every { species.names } returns listOf(nameEntry)
 
   coEvery { speciesHandle.get() } returns species
 

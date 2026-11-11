@@ -161,9 +161,7 @@ private suspend fun mockLiveLeg(): Pair<PokeApi, Handle.Named<Region>> {
   every { group.regions } returns listOf(regionHandle)
 
   val groupHandle = mockk<Handle.Named<VersionGroup>>()
-  // The implementation imports `PokeApi.Default.get` as an extension, so a bare call inside `coEvery` collides with
-  // MockKMatcherScope's own `get(String)` operator; the stub goes through the same wrapper below.
-  coEvery { fetchVersionGroup(groupHandle) } returns group
+  coEvery { groupHandle.get() } returns group
 
   val version = mockk<Version>()
   every { version.versionGroup } returns groupHandle
@@ -179,7 +177,7 @@ private suspend fun stubRegion(regionHandle: Handle.Named<Region>, locationHandl
   val region = mockk<Region>()
   every { region.locations } returns locationHandles
 
-  coEvery { fetchRegion(regionHandle) } returns region
+  coEvery { regionHandle.get() } returns region
 }
 
 /**
@@ -207,13 +205,7 @@ private suspend fun mockLocation(id: Int, enName: String, generationId: Int): Ha
   every { location.names } returns listOf(nameEntry)
   every { location.gameIndices } returns listOf(gameIndex)
 
-  coEvery { fetchLocation(handle) } returns location
+  coEvery { handle.get() } returns location
 
   return handle
 }
-
-private suspend fun fetchVersionGroup(handle: Handle.Named<VersionGroup>): VersionGroup = handle.get()
-
-private suspend fun fetchRegion(handle: Handle.Named<Region>): Region = handle.get()
-
-private suspend fun fetchLocation(handle: Handle.Named<Location>): Location = handle.get()
