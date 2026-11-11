@@ -7,7 +7,7 @@ Defines the app's relational store contract: the frozen v1 schema for playthroug
 ## ADDED Requirements
 
 ### Requirement: v1 schema is frozen as specified
-The database v1 SHALL contain exactly the **playthrough** tables `Playthrough`, `Player`, `Capture`, `Rule`, `Event`, `RouteSlot`, `PartnerLink` with the column names, types, and nullability of the frozen M0 schema, the index set defined in the design, and the foreign-key actions defined in the design (the four reference-cache tables — `version`, `location`, `pokemon`, `dex`, D5 — are registered in the same v1 database; this spec governs only the playthrough tables, so v1 is 7 playthrough + 4 reference-cache = 11 tables). The v1 schema export SHALL be committed to version control. There SHALL be no `soulLink` column on `Playthrough` and no fixed player-slot columns on any table.
+The database v1 SHALL contain exactly the **playthrough** tables `Playthrough`, `Player`, `Capture`, `Rule`, `Event`, `RouteSlot`, `PartnerLink` with the column names, types, and nullability of the frozen M0 schema, the index set defined in the design, and the foreign-key actions defined in the design (the three reference-cache tables — `version`, `location`, `pokemon`, D5 — are registered in the same v1 database; this spec governs only the playthrough tables, so v1 is 7 playthrough + 3 reference-cache = 10 tables). The v1 schema export SHALL be committed to version control. There SHALL be no `soulLink` column on `Playthrough` and no fixed player-slot columns on any table.
 
 #### Scenario: Schema export matches the frozen v1
 - **WHEN** the database is built at version 1
