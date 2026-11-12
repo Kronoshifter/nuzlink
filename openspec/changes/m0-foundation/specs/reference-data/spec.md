@@ -87,7 +87,7 @@ The app SHALL warm the version list at startup (a one-shot collector of `streamV
 - **THEN** only `streamVersions` is collected; location and pokemon streams are not
 
 ### Requirement: One dataModule owns all three families
-`di/DataModule.kt` (replacing `PokemonModule.kt`) SHALL bind `single` for every family's repository (bound to its impl), impl, and cache, constructed from `AppDatabase`'s DAO accessors (no `noBackupFilesDir` base directories), with `includes(apiModule, databaseModule, serializationModule, dispatcherModule)`; the `PokeApi` single SHALL stay in `apiModule`; the `serializationModule` shared `Json` single is currently **orphaned** — zero main-code consumers (`PokeApi.Default` builds its own `Json`) — and its removal is scoped to the DI consolidation task (m0.15e). `NuzlinkApp` SHALL bootstrap `modules(databaseModule, dataModule, navigationModule)`.
+`di/DataModule.kt` (replacing `PokemonModule.kt`) SHALL bind `single` for every family's repository (bound to its impl), impl, and cache, constructed from `AppDatabase`'s DAO accessors (no `noBackupFilesDir` base directories), with `includes(apiModule, databaseModule, dispatcherModule)`; the `PokeApi` single SHALL stay in `apiModule`; the `serializationModule` file is **deleted** — `di/SerializationModule.kt` was removed by the DI consolidation task (m0.15e) — and no shared `Json` single remains in the graph (`PokeApi.Default` builds its own `Json`). `NuzlinkApp` SHALL bootstrap `modules(databaseModule, dataModule, navigationModule)`.
 
 #### Scenario: All three repositories resolve to the same singles
 - **WHEN** each family's repository is resolved twice from the Koin graph
