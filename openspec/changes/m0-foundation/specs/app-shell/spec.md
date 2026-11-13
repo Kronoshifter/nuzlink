@@ -29,11 +29,11 @@ The project SHALL maintain a package layout in which the domain layer holds no A
 - **THEN** it does so through a domain interface and sees only domain model types
 
 ### Requirement: The navigation shell owns all navigation state
-The app SHALL have a root screen rendered through the Navigation 3 back-stack model. The back stack, route entries, and adaptive scene strategies SHALL be owned by a single shell component in the `ui/shell` package; screens SHALL receive navigation via their constructor and SHALL NOT reach for a navigation controller or mutate the back stack themselves. Route keys SHALL be serializable value objects defined by the app so navigation state survives process death.
+The app SHALL have a root screen rendered through the Navigation 3 back-stack model. The back stack, route entry table, and single-pane scene strategy SHALL be owned by the `NuzlinkNavigation` composable in the top-level `navigation` package (files `Route.kt`, `NuzlinkNavigation.kt`, `HomeScreen.kt`); in M0 screens SHALL receive no navigation dependencies by constructor and SHALL NOT reach for a navigation controller or mutate the back stack themselves. Route keys SHALL be serializable value objects defined by the app — the `@Serializable sealed interface Route : NavKey` with its root key nested — so navigation state survives process death.
 
 #### Scenario: Screens cannot mutate the back stack
 - **WHEN** a screen wants to navigate
-- **THEN** it invokes a navigation operation handed to it by the shell; no screen holds or manipulates the back stack directly
+- **THEN** no navigation operation or back-stack reference reaches it through its constructor — the only route-to-screen mapping is the entry table inside `NuzlinkNavigation`; no screen holds or manipulates the back stack directly
 
 #### Scenario: Route keys survive process death
 - **WHEN** the process is restored

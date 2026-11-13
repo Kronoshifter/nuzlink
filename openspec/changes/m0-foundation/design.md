@@ -117,7 +117,7 @@ Module inventory (flat, small, acyclic; `includes` for cohesion; one bootstrap l
 - `di/ApiModule.kt` → `apiModule`: the `PokeApi` `single` (`PokeApi.Default`) — the sole networked client, shared process-wide.
 - `di/DispatcherModule.kt` → `dispatcherModule`: the four `CoroutineDispatcher` qualifiers (`@MainDispatcher`, `@IoDispatcher`, `@DefaultDispatcher`, `@UnconfinedDispatcher`).
 - `di/DataModule.kt` → `dataModule`: all three reference families (D5) — each family's cache `single` (built on `AppDatabase`'s cache DAOs — no filesystem paths) and repository `single` (bound to its impl); `includes(databaseModule, apiModule, dispatcherModule)`.
-- `di/NavigationModule.kt` → `navigationModule`: route-key providers / navigation composition factories (kept trivial in M0; M1 grows it).
+- `di/NavigationModule.kt` → `navigationModule`: **empty `module {}` seed** — binds nothing in M0; route-key providers and navigation composition land when navigation is modularized (a later milestone, explicitly NOT M0 — its KDoc says so).
 
 Bootstrap: `NuzlinkApp : Application` (registered in `AndroidManifest` via `android:name`) owns `startKoin { androidContext(this); modules(databaseModule, dataModule, navigationModule) }`. `AndroidContextNotFromKoin` is satisfied by design (context enters the graph only through `startKoin`).
 
@@ -132,7 +132,7 @@ Binding conventions (recorded so M1+ contributors don't trip the 58 gates):
 ```
 com.kronos.nuzlink
 +-- NuzlinkApp.kt            // Application; startKoin
-+-- MainActivity.kt          // → ui/shell (template screen removed)
++-- MainActivity.kt          // → navigation.NuzlinkNavigation (template screen removed)
 +-- di/                      // ApiModule.kt, DispatcherModule.kt, DatabaseModule.kt,
    // DataModule.kt, NavigationModule.kt
 +-- domain/
@@ -150,11 +150,11 @@ com.kronos.nuzlink
    +-- species/              // PokemonRepository, PokemonRepositoryImpl, PokemonCache (D4/D5)
    +-- version/              // VersionRepository, VersionRepositoryImpl, VersionCache (D5)
    +-- location/             // LocationRepository, LocationRepositoryImpl, LocationCache (D5)
++-- navigation/               // Nav3 shell (D6): Route.kt, NuzlinkNavigation.kt, HomeScreen.kt
 +-- network/
    +-- NetworkStatus.kt      // Loading / Success<T> / Failure (D5)
 +-- ui/
    +-- theme/                // (exists)
-   +-- shell/                // Nav3 back stack, routes, entryProvider, scene strategies, scaffold
 ```
 
 Dependency direction `ui → domain ← data`; domain has **zero** `android.*`/`androidx.*` imports.
@@ -214,14 +214,21 @@ All domain records are `@Serializable` data classes. All repository interfaces a
 
 **Test strategy (Room-backed ⇒ DAO behavior is ON-DEVICE; JVM is mockk):** the file-era "ALL JVM Kotest, no Room, no instrumented tests" posture **inverts** — per project rule, Room-backed DAO behavior runs on-device in `src/androidTest` (`AppDatabaseRule` fixture: JUnit4 + `AndroidJUnit4` + `Room.inMemoryDatabaseBuilder` + `BundledSQLiteDriver`, run via `:app:connectedDebugAndroidTest`; the user launches the Pixel_9 emulator — the agent cannot). Per family: (a) **on-device DAO/cache tests** — upsert/observe round-trip, `observeX` / `observeXByVersion` reactivity, counts, `getOldestTimestamp`, TTL expiry math, partition clear; (b) **JVM mockk specs in `src/test`** — the cache class and repository logic with mockk DAO / `PokeApi` (cache hit ⇒ `Success` without touching the network; miss/stale ⇒ `clear` + fetch + `saveAll` + `Success`; fetch throws ⇒ `Failure` emitted, not thrown; `isExpired` TTL boundaries). Mapping pinned against recorded live responses (version 1 ⇒ `VersionRef(1, "Red", 1, 1)`). Handles are mockk'd (internal constructors); public model data classes are constructed directly; `PokeApi` member-extension `handle.get()` calls are stubbed via mockk. The six family specs (version + location + pokemon × cache + repository) are JVM mockk specs on the Room contract; `di/DataModuleSpec.kt` resolves each of the three repositories from the graph, same-instance, with `stopKoin` in teardown (landed with the DI consolidation, `nuzlink-m0.15e`).
 
-### D6 — Nav3 shell: one file owns navigation (RC-2 bound)
+### D6 — Nav3 shell: top-level `navigation` package, single-pane, screens receive nothing (re-landed 2026-11-12 — user override, final for M0)
 
-`ui/shell/` contains **one file** owning: the `@Serializable` route key objects, `rememberNavBackStack` state, the `entryProvider { entry<X> { ... } }` table, and the adaptive `SceneStrategy` list fed to `NavDisplay`. `MainActivity` composes the shell; `MainActivity` hosts no screen content itself beyond the shell + theme.
+**First landing (void):** a single `ui/shell` file (`NuzlinkShell` composable over a `NuzlinkNavKey` route-key hierarchy) owned the route keys, `rememberNavBackStack`, the `entryProvider` table, and an adaptive `SceneStrategy` list; screens took a constructor-injected navigation provider (route-key provider + composition factory bound in `navigationModule`), adaptive list-detail strategy as fallback. The user rejected that landing on **2026-11-12** and re-landed the same day under the decisions below — **the single-file rule and the RC-2 "one-file fix" rationale are void**, and no `@ExperimentalMaterial3AdaptiveApi` opt-in exists anywhere in the code.
 
-- **M0 route set:** a single root key (e.g. `Home`) rendering a placeholder screen (app title + empty state) — M1 replaces the content and adds routes; the entryProvider shape is already in place so that's a content swap, not a navigation change.
-- Screens receive navigation **via constructor** (a navigation provider type defined in `ui/shell`), never a controller; no screen mutates the back stack (RC-2: churn in the alpha adaptive artifact becomes a one-file fix).
-- Route keys are app-owned `@Serializable` value objects → navigation state survives process death without per-screen serialization code.
-- Predictive back is default-on in 1.x; with the alpha adaptive artifact, transition regressions surface as animation glitches — bounded debug surface by the single-file rule (spec §6.6).
+**Landed shape (final for M0):**
+- **Top-level package `com.kronos.nuzlink.navigation`, three files:** `Route.kt`, `NuzlinkNavigation.kt`, `HomeScreen.kt` (was one file in `ui/shell`).
+- **Route naming:** `@Serializable sealed interface Route : NavKey` with the root key **nested**: `@Serializable data object Home : Route`.
+- **No navigation provider of any kind** — M0 screens receive nothing by constructor; the constructor-injection seam is retracted. No screen mutates the back stack.
+- **`NuzlinkNavigation` composable** owns `rememberNavBackStack(Route.Home)`, the scene strategy, and the entry table. **Single-pane strategy:** `SinglePaneSceneStrategy<NavKey>()` from `androidx.navigation3.scene` (navigation3-ui, plain no-arg class) — NOT the adaptive `rememberListDetailSceneStrategy`.
+- **Entry table:** `entryProvider { entry<Route.Home> { HomeScreen() } }` — the explicit `Route.Home` type is **load-bearing** (bare `entry {}` infers the `NavKey` upper bound and misses at lookup).
+- **M0 route set:** `Route.Home` only — a placeholder screen (app title "Nuzlink" + "No runs yet."); M1 replaces the content and adds routes — a content swap, not a navigation change, since the entryProvider shape is in place.
+- **`di/NavigationModule.kt` is an empty `module {}` seed** — no route-key provider, no composition factory, no Koin navigation bindings; its KDoc records that route-key providers and navigation composition land when navigation is modularized — a later milestone, explicitly **NOT M0**.
+- `MainActivity` composes `NuzlinkNavigation()` inside `NuzlinkTheme`; hosts no screen content itself beyond that.
+- Route keys are app-owned `@Serializable` values → navigation state survives process death without per-screen serialization code.
+- **Dependency note:** the adaptive catalog dependency (`androidx.compose.material3.adaptive:adaptive-navigation3`, catalog key `nav3-material3-adaptive`) is **still in `libs.versions.toml`/the build** (the bead forbade build changes) but **nothing consumes it** now that the shell uses navigation3-ui's single-pane strategy; its removal is deferred, not an M0 task.
 
 ### D7 — Test foundation (RC-7 fix)
 
@@ -259,7 +266,7 @@ Domain contract in `domain/event/`:
 ## Risks / Trade-offs
 
 - **[RC-1 schema drift after v1 freeze]** → additive-only policy (spec §2.7); every migration ships with a `room3-testing` fixture test; the export-diff in CI-less local gate is the visible cost.
-- **[RC-2 Nav3 alpha churn]** → single-file shell (D6); route keys app-owned; screens constructor-injected.
+- **[RC-2 Nav3 alpha churn]** → re-landed 2026-11-12 (D6, user override): the shell avoids the alpha adaptive artifact — stable navigation3-ui `SinglePaneSceneStrategy` (single-pane), no screen-level injection; route keys app-owned (`Route`). The orphaned adaptive catalog dependency stays in the build (bead forbade build changes); removal deferred, not M0.
 - **[RC-3 pokekotlin `-pre` drift]** → `PokemonRepositoryImpl` isolation (D4); curated cache record, not library models.
 - **[RC-4 enum/taxonomy regret]** → event types TEXT + code vocabulary (D8); death reasons additive enum (D1); rule params versioned JSON (D1).
 - **[RC-5 detekt lock-in]** → D2/D3/D9 decisions made now, explicitly.
