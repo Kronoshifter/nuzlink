@@ -3,7 +3,7 @@ package com.kronos.nuzlink.di
 import org.koin.dsl.module
 
 /**
- * Navigation graph (design D2). Seed skeleton: route-key providers and navigation composition factories land with the Nav3 shell bead; M1
- * grows it.
+ * The navigation graph. Empty in M0: the Nav3 shell is self-contained and binds nothing. Route-key providers and navigation composition
+ * land when navigation is modularized, a later milestone.
  */
 val navigationModule = module {}
