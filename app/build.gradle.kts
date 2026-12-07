@@ -16,9 +16,7 @@ plugins {
 
 android {
   namespace = "com.kronos.nuzlink"
-  compileSdk {
-    version = release(37)
-  }
+  compileSdk { version = release(37) }
 
   defaultConfig {
     applicationId = "com.kronos.nuzlink"
@@ -42,9 +40,7 @@ android {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
-  buildFeatures {
-    compose = true
-  }
+  buildFeatures { compose = true }
 
   testOptions { unitTests.all { it.useJUnitPlatform() } }
 }
@@ -73,9 +69,7 @@ ktfmt {
   trailingCommaManagementStrategy = TrailingCommaManagementStrategy.COMPLETE
 }
 
-tasks.withType<Test>().configureEach {
-  useJUnitPlatform()
-}
+tasks.withType<Test>().configureEach { useJUnitPlatform() }
 
 tasks.withType<Detekt>().configureEach {
   exclude("**/generated/**")
@@ -101,6 +95,9 @@ dependencies {
   implementation(platform(libs.koin.bom))
   implementation(libs.bundles.koin)
 
+  // Coil
+  implementation(libs.bundles.coil)
+
   // Room
   implementation(libs.bundles.room3)
   ksp(libs.androidx.room3.compiler)
@@ -115,9 +112,11 @@ dependencies {
   // Testing
   testImplementation(libs.junit)
   testImplementation(libs.bundles.kotest)
+  testImplementation(libs.mockk)
   androidTestImplementation(platform(libs.compose.bom))
   androidTestImplementation(libs.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)
+  androidTestImplementation(libs.sqlite.bundled)
   androidTestImplementation(libs.androidx.room3.testing)
   androidTestImplementation(libs.androidx.junit)
   debugImplementation(libs.compose.ui.test.manifest)
